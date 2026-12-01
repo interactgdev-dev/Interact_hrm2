@@ -112,8 +112,8 @@ export function computeShiftEndEpochMs(
   return wallClockToEpochMs(endDateKey, shift.end_time);
 }
 
-/** Within 2h of shift start = early arrival for tonight's shift (not post-shift OT). */
-const EARLY_ARRIVAL_BEFORE_SHIFT_MS = 2 * 60 * 60 * 1000;
+/** Within 3h of shift start = early arrival for tonight's shift (not post-shift OT). */
+const EARLY_ARRIVAL_BEFORE_SHIFT_MS = 3 * 60 * 60 * 1000;
 
 export type PresencePromptMode = "shift_grace" | "post_shift_session";
 
