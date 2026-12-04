@@ -52,7 +52,6 @@ const sidebarLinks = [
 				icon: <FaClipboardList />,
 				dropdown: [
 					{ name: "Summaries", path: "/summaries", icon: <FaClipboardList /> },
-					{ name: "Manage Attendance", path: "/admin/manage-attendance", icon: <FaClipboardList /> },
 					{ name: "Manage Breaks", path: "/admin/manage-breaks", icon: <FaCoffee /> },
 					{ name: "Monthly Attendance", path: "/admin/monthly-attendance", icon: <FaFileAlt /> },
 					{ name: "Tungsten IN/OUT", path: "/admin/tungsten-in-out", icon: <FaExchangeAlt /> },
