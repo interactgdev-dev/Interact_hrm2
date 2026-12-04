@@ -235,8 +235,10 @@ export async function mongoListAttendance(opts: {
       email_other: opts.summaryOnly ? undefined : contact?.email_other || null,
       email: contact?.email_work || contact?.email_other || null,
       shift_name: opts.summaryOnly ? undefined : sa?.shift_name || null,
+      // Always include start+end — Monthly Attendance summary=1 still needs both
+      // for half-day (1st/2nd) classification. Omitting end made duration 0 → On Time.
       shift_start_time: sa?.start_time || null,
-      shift_end_time: opts.summaryOnly ? undefined : sa?.end_time || null,
+      shift_end_time: sa?.end_time || null,
       shift_assigned_date: opts.summaryOnly ? undefined : sa?.assigned_date || null,
       allow_overtime: sa?.allow_overtime ?? null,
       clock_in: sqlDateToIso(row.clock_in),

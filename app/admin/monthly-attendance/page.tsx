@@ -672,8 +672,12 @@ export default function MonthlyAttendancePage() {
           ...record,
           allow_overtime: allowOt,
         });
+        const shiftFill = empShiftMap[empId];
         return {
           ...record,
+          // Ensure start+end survive summary payloads / missing join fields.
+          shift_start_time: record.shift_start_time || shiftFill?.start || null,
+          shift_end_time: record.shift_end_time || shiftFill?.end || null,
           allow_overtime: allowOt,
           total_hours: formatDuration(totalSeconds),
           assigned_shift_seconds: assignedShiftSeconds,
@@ -2362,12 +2366,16 @@ export default function MonthlyAttendancePage() {
       if (dayRecords.length > 0) {
         const agg = aggregateDayPunches(dayRecords);
         record = agg.record;
+        const assignShift = shiftAssignments.find(
+          (s) => s.employeeId === String(employee.employeeId),
+        );
         const dayStatus = classifyDayAttendance({
           dateKey,
           clockIn: agg.clockIn,
           clockOut: agg.clockOut,
-          shiftStart: record?.shift_start_time ?? null,
-          shiftEnd: record?.shift_end_time ?? null,
+          shiftStart:
+            record?.shift_start_time ?? assignShift?.startTime ?? null,
+          shiftEnd: record?.shift_end_time ?? assignShift?.endTime ?? null,
           gender: employee.gender,
         });
         autoStatusLabel = normalizeAttendanceStatus(dayStatus.statusLabel);
