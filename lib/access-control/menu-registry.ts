@@ -88,12 +88,7 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     path: "/employee-dashboard/summaries",
     group: "attendance",
   },
-  {
-    permission: "attendance.manage.edit",
-    name: "Manage Attendance",
-    path: "/employee-dashboard/manage-attendance",
-    group: "attendance",
-  },
+  // Manage Attendance tab hidden on production (page route kept for direct URL if needed).
   {
     permission: "attendance.breaks.manage",
     name: "Manage Breaks",
