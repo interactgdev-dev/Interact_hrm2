@@ -138,8 +138,6 @@ export default function LeaveLedgerPage() {
   const [joinedDate, setJoinedDate] = useState<string | null>(null);
   const [annualAllowance, setAnnualAllowance] = useState(20);
   const [annualBalance, setAnnualBalance] = useState(20);
-  const [annualUsed, setAnnualUsed] = useState(0);
-  const [bereavementUsed, setBereavementUsed] = useState(0);
   const [bereavementBalance, setBereavementBalance] = useState(3);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
 
@@ -230,8 +228,6 @@ export default function LeaveLedgerPage() {
         setJoinedDate(bal.joinedDate ? String(bal.joinedDate).slice(0, 10) : null);
         setAnnualAllowance(Number(bal.annualAllowance) || 20);
         setAnnualBalance(Number(bal.annualBalance) || 0);
-        setAnnualUsed(Number(bal.annualUsedDays) || 0);
-        setBereavementUsed(Number(bal.bereavementUsedDays) || 0);
         setBereavementBalance(Number(bal.bereavementBalance) || 0);
       }
 
@@ -267,6 +263,19 @@ export default function LeaveLedgerPage() {
   }, [leaves]);
 
   const poolLeftDisplay = Math.max(0, annualBalance - pendingPoolDays);
+  /** Keep Used in sync with the remaining number shown above (allowance − left). */
+  const poolUsedDisplay = Math.max(
+    0,
+    Math.round((annualAllowance - poolLeftDisplay) * 2) / 2,
+  );
+  const annualUsedDisplay = Math.max(
+    0,
+    Math.round((annualAllowance - annualBalance) * 2) / 2,
+  );
+  const bereavementUsedDisplay = Math.max(
+    0,
+    Math.round((BEREAVEMENT_ALLOWANCE - bereavementBalance) * 2) / 2,
+  );
 
   const encash = useMemo(
     () =>
@@ -290,14 +299,17 @@ export default function LeaveLedgerPage() {
 
   const requestCount = leaves.length;
 
-  const barAnnual = Math.min(100, (annualUsed / Math.max(1, annualAllowance)) * 100);
+  const barAnnual = Math.min(
+    100,
+    (annualUsedDisplay / Math.max(1, annualAllowance)) * 100,
+  );
   const barBer = Math.min(
     100 - barAnnual,
-    (bereavementUsed / Math.max(1, annualAllowance)) * 100
+    (bereavementUsedDisplay / Math.max(1, annualAllowance)) * 100,
   );
   const barPend = Math.min(
     100 - barAnnual - barBer,
-    (pendingPoolDays / Math.max(1, annualAllowance)) * 100
+    (pendingPoolDays / Math.max(1, annualAllowance)) * 100,
   );
 
   const leftClass =
@@ -550,7 +562,7 @@ export default function LeaveLedgerPage() {
                 <i className={styles.segPending} style={{ width: `${barPend}%` }} />
               </div>
               <div className={styles.cap}>
-                Used <b>{fmtDays(annualUsed)}</b>
+                Used <b>{fmtDays(poolUsedDisplay)}</b>
                 {" · "}
                 Bereavement{" "}
                 <b>
@@ -648,7 +660,7 @@ export default function LeaveLedgerPage() {
                   <small> / {fmtDays(annualAllowance)} left</small>
                 </div>
                 <div className={styles.cap}>
-                  Used <b>{fmtDays(annualUsed)}</b> · Pending{" "}
+                  Used <b>{fmtDays(annualUsedDisplay)}</b> · Pending{" "}
                   <b>{fmtDays(pendingPoolDays)}</b>
                 </div>
               </div>
@@ -659,7 +671,7 @@ export default function LeaveLedgerPage() {
                   <small> / {BEREAVEMENT_ALLOWANCE} left</small>
                 </div>
                 <div className={styles.cap}>
-                  Used <b>{fmtDays(bereavementUsed)}</b>
+                  Used <b>{fmtDays(bereavementUsedDisplay)}</b>
                 </div>
               </div>
             </div>

@@ -701,7 +701,7 @@ function ManageLeavesPageInner() {
         <div className={`${adminStyles.inner} ${styles.pageWide}`}>
           <h1 className={adminStyles.title}>Leaves</h1>
           <p className={adminStyles.subtitle}>
-            Requests, balances, summary, and year-end encashment — one place
+            Requests, balances, encashment, and monthly summary — one place
             (scoped to your hierarchy).
           </p>
 
@@ -729,20 +729,20 @@ function ManageLeavesPageInner() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "summary"}
-                className={`${styles.dashTab}${activeTab === "summary" ? ` ${styles.dashTabActive}` : ""}`}
-                onClick={() => selectTab("summary")}
-              >
-                Summary
-              </button>
-              <button
-                type="button"
-                role="tab"
                 aria-selected={activeTab === "encashment"}
                 className={`${styles.dashTab}${activeTab === "encashment" ? ` ${styles.dashTabActive}` : ""}`}
                 onClick={() => selectTab("encashment")}
               >
                 Encashment
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "summary"}
+                className={`${styles.dashTab}${activeTab === "summary" ? ` ${styles.dashTabActive}` : ""}`}
+                onClick={() => selectTab("summary")}
+              >
+                Summary
               </button>
             </div>
             {activeTab !== "encashment" ? (
@@ -763,10 +763,10 @@ function ManageLeavesPageInner() {
           {activeTab === "requests" ? (
             <LeaveRequestsPanel externalMonth={globalMonth} />
           ) : null}
+          {activeTab === "encashment" ? <LeaveEncashmentPanel /> : null}
           {activeTab === "summary" ? (
             <LeaveSummaryPanel externalMonth={globalMonth} />
           ) : null}
-          {activeTab === "encashment" ? <LeaveEncashmentPanel /> : null}
 
           {activeTab === "balances" ? (
             <>
