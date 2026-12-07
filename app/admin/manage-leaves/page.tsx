@@ -12,6 +12,7 @@ import { ModalPortal } from "@/app/components/ModalPortal";
 import { toastError, toastSuccess } from "@/lib/app-toast";
 import LeaveRequestsPanel from "./LeaveRequestsPanel";
 import LeaveSummaryPanel from "./LeaveSummaryPanel";
+import LeaveEncashmentPanel from "./LeaveEncashmentPanel";
 import { normalizeEmployeeGender } from "@/lib/leave-categories";
 import {
   fetchAccessControlMe,
@@ -32,12 +33,19 @@ import {
   type SortDir,
 } from "./SortableTh";
 
-type LeaveDashTab = "balances" | "requests" | "summary";
+type LeaveDashTab = "balances" | "requests" | "summary" | "encashment";
 
 const MANAGE_LEAVES_TAB_KEY = "manage-leaves-tab";
 
 function tabFromParam(raw: string | null): LeaveDashTab | null {
-  if (raw === "balances" || raw === "requests" || raw === "summary") return raw;
+  if (
+    raw === "balances" ||
+    raw === "requests" ||
+    raw === "summary" ||
+    raw === "encashment"
+  ) {
+    return raw;
+  }
   return null;
 }
 
@@ -693,7 +701,8 @@ function ManageLeavesPageInner() {
         <div className={`${adminStyles.inner} ${styles.pageWide}`}>
           <h1 className={adminStyles.title}>Leaves</h1>
           <p className={adminStyles.subtitle}>
-            Requests, balances, and monthly summary — one place (scoped to your hierarchy).
+            Requests, balances, summary, and year-end encashment — one place
+            (scoped to your hierarchy).
           </p>
 
           <div className={styles.dashTabsRow}>
@@ -726,18 +735,29 @@ function ManageLeavesPageInner() {
               >
                 Summary
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "encashment"}
+                className={`${styles.dashTab}${activeTab === "encashment" ? ` ${styles.dashTabActive}` : ""}`}
+                onClick={() => selectTab("encashment")}
+              >
+                Encashment
+              </button>
             </div>
-            <div className={styles.dashMonthFilter}>
-              <label htmlFor="leaves-global-month">Month</label>
-              <input
-                id="leaves-global-month"
-                type="month"
-                className={styles.dashMonthInput}
-                value={globalMonth}
-                onChange={(e) => applyGlobalMonth(e.target.value)}
-                aria-label="Filter by month"
-              />
-            </div>
+            {activeTab !== "encashment" ? (
+              <div className={styles.dashMonthFilter}>
+                <label htmlFor="leaves-global-month">Month</label>
+                <input
+                  id="leaves-global-month"
+                  type="month"
+                  className={styles.dashMonthInput}
+                  value={globalMonth}
+                  onChange={(e) => applyGlobalMonth(e.target.value)}
+                  aria-label="Filter by month"
+                />
+              </div>
+            ) : null}
           </div>
 
           {activeTab === "requests" ? (
@@ -746,6 +766,7 @@ function ManageLeavesPageInner() {
           {activeTab === "summary" ? (
             <LeaveSummaryPanel externalMonth={globalMonth} />
           ) : null}
+          {activeTab === "encashment" ? <LeaveEncashmentPanel /> : null}
 
           {activeTab === "balances" ? (
             <>

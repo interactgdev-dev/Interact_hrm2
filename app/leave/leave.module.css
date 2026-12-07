@@ -1057,6 +1057,76 @@
   margin-top: 4px;
 }
 
+/** Encashment: compact Working year + tight numeric columns (don't reuse Summary widths). */
+.encashTable th:nth-child(1),
+.encashTable td:nth-child(1) {
+  width: 4%;
+}
+.encashTable th:nth-child(2),
+.encashTable td:nth-child(2) {
+  width: 18%;
+}
+.encashTable th:nth-child(3),
+.encashTable td:nth-child(3) {
+  width: 11%;
+}
+.encashTable th:nth-child(4),
+.encashTable td:nth-child(4) {
+  width: 22%;
+}
+.encashTable th:nth-child(5),
+.encashTable td:nth-child(5),
+.encashTable th:nth-child(6),
+.encashTable td:nth-child(6) {
+  width: 8%;
+}
+.encashTable th:nth-child(7),
+.encashTable td:nth-child(7) {
+  width: 11%;
+}
+.encashTable th:nth-child(8),
+.encashTable td:nth-child(8),
+.encashTable th:nth-child(9),
+.encashTable td:nth-child(9) {
+  width: 8%;
+}
+
+.encashTable thead th {
+  padding: 8px 10px;
+}
+.encashTable tbody td {
+  padding: 8px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.encashTable tbody td:nth-child(2) {
+  white-space: normal;
+}
+
+.encashYearCell {
+  white-space: normal !important;
+}
+
+.encashYearMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.25;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.encashYearMeta span:first-child {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.encashYearMeta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 768px) {
   .page {
     padding: 16px;
