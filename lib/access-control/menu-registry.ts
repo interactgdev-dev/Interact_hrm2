@@ -310,13 +310,6 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
   {
     permission: "portal.tickets.create",
     featureGate: "tickets",
-    name: "Generate Ticket",
-    path: "/employee-dashboard/generate-ticket",
-    group: "core",
-  },
-  {
-    permission: "portal.tickets.create",
-    featureGate: "tickets",
     name: "My Ticket Inbox",
     path: "/employee-dashboard/my-tickets",
     group: "core",

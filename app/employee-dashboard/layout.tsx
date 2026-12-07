@@ -164,14 +164,13 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v5";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v6";
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
   { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
   { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
   { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
-  { name: "Generate Ticket", path: "/employee-dashboard/generate-ticket", icon: <FaTicketAlt /> },
   { name: "My Ticket Inbox", path: "/employee-dashboard/my-tickets", icon: <FaInbox /> },
 ];
 
@@ -541,17 +540,19 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
     const rest = accessTabs.filter(
       (t) =>
         t.path !== "/employee-dashboard/my-team" &&
-        t.path !== "/employee-dashboard/tickets",
+        t.path !== "/employee-dashboard/tickets" &&
+        t.path !== "/employee-dashboard/generate-ticket" &&
+        t.path !== "/employee-dashboard/leave-ledger",
     );
-    const [home, myInfo, myTeam, leaveLedger, generateTicket, myTicketInbox, ...tail] =
+    const [home, myInfo, myTeam, leaveLedger, myTicketInbox, ...tail] =
       BASE_EMPLOYEE_TABS;
-    // Home → My Info → My Team → Leave Ledger → Generate Ticket → My Ticket Inbox → Ticket Inbox (HR) → …
+    // Home → My Info → My Team → Leave Ledger → My Ticket Inbox → Ticket Inbox (HR) → …
+    // Leave apply lives inside Leave Ledger (Overview / Apply / Requests) — no separate Generate Ticket tab.
     return [
       home,
       myInfo,
       myTeam,
       leaveLedger,
-      generateTicket,
       myTicketInbox,
       ...ticketInbox,
       ...tail,
