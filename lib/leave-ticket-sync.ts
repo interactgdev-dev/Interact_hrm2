@@ -6,6 +6,8 @@
 import { pool, query } from "@/lib/db";
 import {
   EMPLOYEE_TICKETS_TABLE,
+  buildTicketNumber,
+  ensureEmployeeTicketsTable,
   rowToTicket,
   type EmployeeTicketRow,
 } from "@/lib/employee-tickets-table";
@@ -397,6 +399,131 @@ export async function syncTicketFromLeaveDecision(opts: {
     broadcastWsEvent({ type: "ticket_update" });
   } catch (err) {
     console.warn("[leave-ticket-sync] ticket mirror failed", err);
+  }
+}
+
+/**
+ * Leave Ledger / Leaves API create employee_leaves only — managers watch Ticket Inbox.
+ * Mirror a leave row into employee_tickets so dept heads see it (hierarchy intact).
+ */
+export async function createLeaveTicketFromLeaveApplication(opts: {
+  employeeId: string | number;
+  employeeName?: string | null;
+  leaveCategory: string;
+  startDate: string;
+  endDate: string;
+  totalDays: number;
+  reason?: string | null;
+  halfDayPart?: "first" | "second" | null;
+  leaveRowId?: number | null;
+  /** Mirror leave row status onto the new ticket (default pending). */
+  leaveStatus?: string | null;
+  /** Prefer leave.requested_at so inbox sorts by when the employee applied. */
+  requestedAt?: string | Date | null;
+}): Promise<number | null> {
+  const employeeId = String(opts.employeeId || "").trim();
+  const startDate = ymd(opts.startDate);
+  const endDate = ymd(opts.endDate) || startDate;
+  if (!employeeId || !startDate) return null;
+
+  const reasonBody = String(opts.reason || "")
+    .replace(/\s*\[ticket:\s*\d+\]\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (ticketIdFromLeaveReason(opts.reason)) {
+    return ticketIdFromLeaveReason(opts.reason);
+  }
+
+  const half =
+    opts.halfDayPart === "first" || opts.halfDayPart === "second"
+      ? opts.halfDayPart
+      : null;
+  const leaveDuration =
+    half === "first" ? "first_half" : half === "second" ? "second_half" : "full";
+  const effectiveEnd = half ? startDate : endDate;
+  const totalDays =
+    half != null ? 0.5 : Math.max(0.5, Number(opts.totalDays) || 1);
+  const leaveCategory =
+    String(opts.leaveCategory || "annual").trim() || "annual";
+  const employeeName = String(opts.employeeName || "").trim() || "Employee";
+  const subject = `Leave — ${employeeName}`;
+  const leaveStatus = String(opts.leaveStatus || "pending").trim().toLowerCase();
+  const ticketStatus =
+    leaveStatus === "approved"
+      ? "resolved"
+      : leaveStatus === "rejected"
+        ? "rejected"
+        : "pending";
+  const requestedAtSql = (() => {
+    if (opts.requestedAt instanceof Date && !Number.isNaN(opts.requestedAt.getTime())) {
+      return opts.requestedAt.toISOString().slice(0, 19).replace("T", " ");
+    }
+    const raw = String(opts.requestedAt || "").trim();
+    if (!raw) return null;
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) {
+      return raw.length >= 19 ? raw.slice(0, 19).replace("T", " ") : `${raw.slice(0, 10)} 00:00:00`;
+    }
+    const ms = Date.parse(raw.includes("T") ? raw : raw.replace(" ", "T"));
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+  })();
+  const formData = {
+    leave_category: leaveCategory,
+    leave_duration: leaveDuration,
+    start_date: startDate,
+    end_date: effectiveEnd,
+    total_days: totalDays,
+    half_day_part: half,
+    reason: reasonBody,
+    document_paths: [] as string[],
+  };
+
+  try {
+    await ensureEmployeeTicketsTable();
+    const formJson = JSON.stringify(formData);
+    const [result]: any = await pool.query(
+      `INSERT INTO ${EMPLOYEE_TICKETS_TABLE}
+       (ticket_number, employee_id, employee_name, category, ticket_type, is_custom,
+        subject, description, form_data, priority, status, requested_at, updated_at)
+       VALUES ('PENDING', ?, ?, 'HR', 'leave', 0, ?, ?, ?, 'normal', ?, ?, ?)`,
+      [
+        employeeId,
+        employeeName,
+        subject,
+        reasonBody || null,
+        formJson,
+        ticketStatus,
+        requestedAtSql || new Date().toISOString().slice(0, 19).replace("T", " "),
+        requestedAtSql || new Date().toISOString().slice(0, 19).replace("T", " "),
+      ]
+    );
+    const insertId = Number(result?.insertId);
+    if (!insertId) return null;
+    const ticketNumber = buildTicketNumber(insertId);
+    await query(
+      `UPDATE ${EMPLOYEE_TICKETS_TABLE} SET ticket_number = ? WHERE id = ?`,
+      [ticketNumber, insertId]
+    );
+
+    const marker = `[ticket:${insertId}]`;
+    const linkedReason = `${reasonBody}${reasonBody ? " " : ""}${marker}`.trim();
+    if (opts.leaveRowId && Number(opts.leaveRowId) > 0) {
+      try {
+        await query(`UPDATE employee_leaves SET reason = ? WHERE id = ?`, [
+          linkedReason,
+          Number(opts.leaveRowId),
+        ]);
+      } catch {
+        /* non-fatal */
+      }
+    }
+
+    broadcastWsEvent({ type: "ticket_created" });
+    broadcastWsEvent({ type: "ticket_update" });
+    return insertId;
+  } catch (err) {
+    console.warn("[leave-ticket-sync] create ticket from leave failed", err);
+    return null;
   }
 }
 

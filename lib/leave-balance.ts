@@ -37,6 +37,7 @@ export type LeaveBalanceResult = {
   resolvedEmployeeId: number | null;
   employment_status: "Probation" | "Permanent";
   gender: string | null;
+  joinedDate: string | null;
   leaveCycleStart: string | null;
   annualBalance: number;
   annualAllowance: number;
@@ -49,6 +50,8 @@ export type LeaveBalanceResult = {
   bereavementBalanceAdjustment: number;
   maternityBalanceAdjustment: number;
   paternityBalanceAdjustment: number;
+  annualUsedDays: number;
+  bereavementUsedDays: number;
   usedLeave: Record<string, number>;
   totalUsedDays: number;
 };
@@ -172,12 +175,16 @@ export async function getEmployeeLeaveBalance(
       paternityAllowance,
     );
 
+    const joinedDate =
+      job?.joined_date != null ? String(job.joined_date).slice(0, 10) : null;
+
     return {
       success: true,
       employee_id,
       resolvedEmployeeId,
       employment_status: effectiveStatus,
       gender: genderRaw,
+      joinedDate,
       leaveCycleStart,
       annualBalance,
       annualAllowance,
@@ -190,6 +197,8 @@ export async function getEmployeeLeaveBalance(
       bereavementBalanceAdjustment,
       maternityBalanceAdjustment,
       paternityBalanceAdjustment,
+      annualUsedDays,
+      bereavementUsedDays,
       usedLeave,
       totalUsedDays,
     };

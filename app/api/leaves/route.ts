@@ -22,6 +22,7 @@ import {
 } from "@/lib/org-role";
 import {
   backfillLeavesFromTickets,
+  createLeaveTicketFromLeaveApplication,
   syncTicketFromLeaveDecision,
 } from "@/lib/leave-ticket-sync";
 import {
@@ -126,22 +127,30 @@ export async function POST(req: NextRequest) {
       total_days,
       reason,
       document_paths,
+      half_day_part,
     } = body;
     if (!employee_id || !leave_category || !start_date || !end_date) {
       return NextResponse.json({ success: false, error: "Missing required fields" });
     }
+
+    const halfPartRaw = String(half_day_part || "")
+      .trim()
+      .toLowerCase();
+    const halfPart =
+      halfPartRaw === "first" || halfPartRaw === "second" ? halfPartRaw : null;
 
     // Always recompute: working days only (skip weekends + calendar offs).
     const { leaveWorkingDaysAsync } = await import(
       "@/lib/company-working-days-server"
     );
     const computedDays = await leaveWorkingDaysAsync(
-      "full",
+      halfPart ? "first_half" : "full",
       String(start_date),
       String(end_date),
     );
-    const daysToStore =
-      Number(total_days) > 0 && Number(total_days) < 1
+    const daysToStore = halfPart
+      ? 0.5
+      : Number(total_days) > 0 && Number(total_days) < 1
         ? Number(total_days) // half-day from client
         : computedDays;
     if (!(daysToStore > 0)) {
@@ -170,44 +179,94 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const endDateToStore = halfPart ? start_date : end_date;
+    let leaveRowId: number | null = null;
     try {
-      await query(
+      const [result]: any = await pool.query(
         `INSERT INTO employee_leaves
           (employee_id, employee_name, leave_category, start_date, end_date, total_days, reason, status,
-           step1_status, step2_status, document_paths, requested_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', 'pending', ?, NOW(), NOW())`,
+           step1_status, step2_status, document_paths, half_day_part, requested_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', 'pending', ?, ?, NOW(), NOW())`,
         [
           employee_id,
           employee_name || "",
           leave_category,
           start_date,
-          end_date,
+          endDateToStore,
           daysToStore,
           reason || "",
           JSON.stringify(document_paths || []),
+          halfPart,
         ],
       );
+      leaveRowId = Number(result?.insertId) || null;
     } catch {
-      // Fallback if migration columns not applied yet
-      await query(
-        `INSERT INTO employee_leaves
-          (employee_id, employee_name, leave_category, start_date, end_date, total_days, reason, status,
-           document_paths, requested_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, NOW(), NOW())`,
-        [
-          employee_id,
-          employee_name || "",
-          leave_category,
-          start_date,
-          end_date,
-          daysToStore,
-          reason || "",
-          JSON.stringify(document_paths || []),
-        ],
-      );
+      try {
+        const [result]: any = await pool.query(
+          `INSERT INTO employee_leaves
+            (employee_id, employee_name, leave_category, start_date, end_date, total_days, reason, status,
+             step1_status, step2_status, document_paths, requested_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'pending', 'pending', ?, NOW(), NOW())`,
+          [
+            employee_id,
+            employee_name || "",
+            leave_category,
+            start_date,
+            endDateToStore,
+            daysToStore,
+            reason || "",
+            JSON.stringify(document_paths || []),
+          ],
+        );
+        leaveRowId = Number(result?.insertId) || null;
+      } catch {
+        // Fallback if migration columns not applied yet
+        const [result]: any = await pool.query(
+          `INSERT INTO employee_leaves
+            (employee_id, employee_name, leave_category, start_date, end_date, total_days, reason, status,
+             document_paths, requested_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, NOW(), NOW())`,
+          [
+            employee_id,
+            employee_name || "",
+            leave_category,
+            start_date,
+            endDateToStore,
+            daysToStore,
+            reason || "",
+            JSON.stringify(document_paths || []),
+          ],
+        );
+        leaveRowId = Number(result?.insertId) || null;
+      }
     }
+
+    // Mirror into Ticket Inbox so TL/Manager hierarchy approval stays intact.
+    let ticketId: number | null = null;
+    try {
+      ticketId = await createLeaveTicketFromLeaveApplication({
+        employeeId: employee_id,
+        employeeName: employee_name,
+        leaveCategory: leave_category,
+        startDate: start_date,
+        endDate: endDateToStore,
+        totalDays: daysToStore,
+        reason: reason || "",
+        halfDayPart: halfPart,
+        leaveRowId,
+        leaveStatus: "pending",
+        requestedAt: new Date(),
+      });
+    } catch (err) {
+      console.warn("[leaves] create leave ticket failed", err);
+    }
+
     broadcastWsEvent({ type: "leave_update" });
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      leave_id: leaveRowId,
+      ticket_id: ticketId,
+    });
   } catch (error) {
     return NextResponse.json({
       success: false,
