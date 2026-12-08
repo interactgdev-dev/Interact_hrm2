@@ -7,6 +7,7 @@ import { useEmployeeDetailPopup } from "../../components/use-employee-detail-pop
 import { overallLeaveStatus } from "@/lib/leave-approval";
 import { leaveDeptMatches } from "@/lib/leave-dept-filter";
 import { titleCaseLeaveCategory } from "@/lib/leave-categories";
+import { leaveEmployeeDisplayNames } from "@/lib/display-pseudonym";
 import {
   SortableTh,
   nextSortState,
@@ -470,24 +471,29 @@ export default function LeaveSummaryPanel({
                     <td className={leaveStyles.reqId}>{row.id}</td>
                     <td>
                       <div className={leaveStyles.personCell}>
-                        <EmployeeTableNameCell
-                          name={row.employeeName}
-                          employeeId={row.id}
-                          photo={getPhoto(row.id)}
-                          onOpen={() =>
-                            openFromRow({
-                              employee_id: row.id,
-                              employee_name: row.employeeName,
-                              pseudonym: row.pseudonym,
-                              department_name: row.department,
-                            })
-                          }
-                        />
-                        {row.pseudonym && row.pseudonym !== "-" ? (
-                          <div className={leaveStyles.pseudoLine}>
-                            {row.pseudonym}
-                          </div>
-                        ) : null}
+                        {(() => {
+                          const d = leaveEmployeeDisplayNames(
+                            row.employeeName,
+                            row.pseudonym,
+                          );
+                          return (
+                            <EmployeeTableNameCell
+                              name={d.primary}
+                              secondary={d.secondary}
+                              avatarName={d.avatarName}
+                              employeeId={row.id}
+                              photo={getPhoto(row.id)}
+                              onOpen={() =>
+                                openFromRow({
+                                  employee_id: row.id,
+                                  employee_name: row.employeeName,
+                                  pseudonym: row.pseudonym,
+                                  department_name: row.department,
+                                })
+                              }
+                            />
+                          );
+                        })()}
                       </div>
                     </td>
                     <td className={leaveStyles.sumDeptCell} title={row.department}>
