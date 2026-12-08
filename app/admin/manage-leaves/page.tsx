@@ -902,14 +902,11 @@ function ManageLeavesPageInner() {
                           filteredEmployees.map((emp) => {
                             const statusKey = employmentStatusKey(emp);
                             const bal = balanceFor(emp);
-                            // DOJ + leave-year cycle only for Confirmed/Permanent (not Probation).
-                            const showDojCycle = statusKey === "Confirmed";
-                            const dojYmd = showDojCycle
-                              ? leaveDateToYmd(emp.joined_date)
-                              : null;
-                            const cycleLabel = showDojCycle
-                              ? formatLeaveCycleRangeLabel(emp.joined_date || null)
-                              : null;
+                            // DOJ whenever joined_date exists (Confirmed + Probation).
+                            const dojYmd = leaveDateToYmd(emp.joined_date);
+                            const cycleLabel = formatLeaveCycleRangeLabel(
+                              emp.joined_date || null,
+                            );
                             const availClass =
                               bal.available < 0
                                 ? styles.availNeg
@@ -965,13 +962,12 @@ function ManageLeavesPageInner() {
                                     >
                                       {statusKey}
                                     </span>
-                                    {showDojCycle && dojYmd ? (
+                                    {dojYmd ? (
                                       <div className={styles.dojLine}>DOJ {dojYmd}</div>
-                                    ) : null}
-                                    {showDojCycle && !dojYmd ? (
+                                    ) : (
                                       <div className={styles.dojLineMuted}>DOJ —</div>
-                                    ) : null}
-                                    {showDojCycle && cycleLabel ? (
+                                    )}
+                                    {cycleLabel ? (
                                       <div className={styles.cycleLine}>{cycleLabel}</div>
                                     ) : null}
                                   </div>
