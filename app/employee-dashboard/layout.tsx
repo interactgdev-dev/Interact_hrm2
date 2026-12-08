@@ -299,6 +299,15 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
             }
             onClick={(e) => {
               // Soft client nav — layout stays mounted so sidebar does not reload.
+              // Leave Ledger: always land on Overview when opened from the sidebar
+              // (even if already on this page with ?tab=apply|requests).
+              if (tab.path === "/employee-dashboard/leave-ledger") {
+                const currentTab = searchParams?.get("tab");
+                if (isActive && (!currentTab || currentTab === "overview")) {
+                  e.preventDefault();
+                }
+                return;
+              }
               if (isActive) {
                 e.preventDefault();
               }

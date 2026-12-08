@@ -293,11 +293,19 @@ export async function GET(req: NextRequest) {
         "",
     ).trim();
 
-    // Sync leave tickets → employee_leaves (fixes approved tickets missing Leave status).
-    try {
-      await backfillLeavesFromTickets();
-    } catch {
-      /* non-fatal */
+    // Ticket→leave backfill: never block the list response (was hanging Leave Ledger).
+    // Skip entirely for tight employee-scoped fetches (self dashboard); admin lists
+    // still kick a background sync.
+    const employeeScopeCount = employeesParam
+      ? employeesParam.split(",").map((e) => e.trim()).filter(Boolean).length
+      : 0;
+    const skipBackfill =
+      searchParams.get("skipSync") === "1" ||
+      (employeeScopeCount > 0 && employeeScopeCount <= 3);
+    if (!skipBackfill) {
+      void backfillLeavesFromTickets().catch(() => {
+        /* non-fatal background */
+      });
     }
 
     let sql = "SELECT * FROM employee_leaves WHERE 1=1";

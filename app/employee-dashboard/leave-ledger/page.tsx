@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { BackToDashboard } from "../components/BackToDashboard";
 import {
   employeeDisplayNameFromRecord,
@@ -73,23 +74,10 @@ function formatAppliedOn(raw?: string | null) {
   return formatLeaveLedgerDate(ymd);
 }
 
-const TAB_STORAGE_KEY = "leave-ledger-tab";
+const LEGACY_TAB_STORAGE_KEY = "leave-ledger-tab";
 
 function isTabId(v: string | null | undefined): v is TabId {
   return v === "overview" || v === "apply" || v === "requests";
-}
-
-function readStoredTab(): TabId {
-  if (typeof window === "undefined") return "overview";
-  const hash = window.location.hash.replace(/^#/, "").trim();
-  if (isTabId(hash)) return hash;
-  try {
-    const stored = sessionStorage.getItem(TAB_STORAGE_KEY);
-    if (isTabId(stored)) return stored;
-  } catch {
-    /* ignore */
-  }
-  return "overview";
 }
 
 /** Hide synced ticket markers like [ticket:317] from the employee note. */
@@ -116,23 +104,53 @@ function statusClass(status?: string) {
   return styles.badgePending;
 }
 
-export default function LeaveLedgerPage() {
-  const [tab, setTab] = useState<TabId>("overview");
-  const selectTab = useCallback((next: TabId) => {
-    setTab(next);
+function LeaveLedgerPageInner() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  // URL is source of truth: sidebar → no ?tab= → Overview; refresh keeps ?tab=.
+  const tab: TabId = (() => {
+    const q = searchParams?.get("tab");
+    if (isTabId(q)) return q;
+    return "overview";
+  })();
+
+  const selectTab = useCallback(
+    (next: TabId) => {
+      const params = new URLSearchParams(searchParams?.toString() || "");
+      if (next === "overview") params.delete("tab");
+      else params.set("tab", next);
+      const qs = params.toString();
+      const base = pathname || "/employee-dashboard/leave-ledger";
+      router.replace(qs ? `${base}?${qs}` : base, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
+
+  // Drop legacy sessionStorage / migrate old #hash → ?tab= (once).
+  useEffect(() => {
     try {
-      sessionStorage.setItem(TAB_STORAGE_KEY, next);
+      sessionStorage.removeItem(LEGACY_TAB_STORAGE_KEY);
     } catch {
       /* ignore */
     }
-    if (typeof window !== "undefined") {
-      const url = `${window.location.pathname}${window.location.search}#${next}`;
-      window.history.replaceState(null, "", url);
-    }
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash.replace(/^#/, "").trim();
+    if (!isTabId(hash)) return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.get("tab")) params.set("tab", hash);
+    const qs = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${qs ? `?${qs}` : ""}`,
+    );
+    const base = pathname || "/employee-dashboard/leave-ledger";
+    router.replace(qs ? `${base}?${qs}` : base, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only migrate
   }, []);
-  useEffect(() => {
-    selectTab(readStoredTab());
-  }, [selectTab]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [employeeId, setEmployeeId] = useState("");
@@ -171,11 +189,23 @@ export default function LeaveLedgerPage() {
       localStorage.getItem("employeeName"),
       ""
     );
-    let pseudo = String(localStorage.getItem("pseudonym") || "").trim();
+    let pseudo = String(
+      localStorage.getItem("pseudonym") ||
+        localStorage.getItem("employeePseudonym") ||
+        "",
+    ).trim();
     let dept =
       localStorage.getItem("department") ||
       localStorage.getItem("employeeDepartment") ||
       "";
+
+    // Paint shell immediately from session — don't block tabs on network.
+    if (empId) {
+      setEmployeeId(empId);
+      setEmployeeName(empName || `Employee ${empId}`);
+      setPseudonym(pseudo);
+      setDepartment(dept);
+    }
 
     if (!empId) {
       const loginId = localStorage.getItem("loginId");
@@ -210,31 +240,17 @@ export default function LeaveLedgerPage() {
     setDepartment(dept);
 
     try {
-      const [balRes, leaveRes, empRes] = await Promise.all([
-        fetch(`/api/leave-balance?employee_id=${encodeURIComponent(empId)}`, {
-          cache: "no-store",
-        }),
-        fetch(
-          `/api/leaves?employees=${encodeURIComponent(empId)}&viewerId=${encodeURIComponent(empId)}`,
-          { cache: "no-store" }
-        ),
-        fetch(`/api/hrm_employees?employeeId=${encodeURIComponent(empId)}`, {
-          cache: "no-store",
-        }),
-      ]);
-      const bal = await balRes.json();
-      const leaveData = await leaveRes.json();
-      const empData = await empRes.json().catch(() => null);
+      // Balance first (overview cards); leaves in parallel — no ticket backfill.
+      const balPromise = fetch(
+        `/api/leave-balance?employee_id=${encodeURIComponent(empId)}`,
+        { cache: "no-store" },
+      ).then((r) => r.json());
+      const leavePromise = fetch(
+        `/api/leaves?employees=${encodeURIComponent(empId)}&viewerId=${encodeURIComponent(empId)}&skipSync=1`,
+        { cache: "no-store" },
+      ).then((r) => r.json());
 
-      if (empData?.success && empData.employee) {
-        const e = empData.employee as Record<string, unknown>;
-        setEmployeeName(employeeDisplayNameFromRecord(e, empName || "Employee"));
-        const p = String(e.pseudonym || "").trim();
-        if (p) setPseudonym(p);
-        const d = String(e.department_name || e.department || "").trim();
-        if (d) setDepartment(d);
-      }
-
+      const bal = await balPromise;
       if (!bal.success) {
         setError(bal.error || "Could not load leave balance");
       } else {
@@ -249,14 +265,16 @@ export default function LeaveLedgerPage() {
         setPaternityAllowance(Number(bal.paternityAllowance) || 0);
         if (bal.gender) setEmployeeGender(String(bal.gender).trim());
       }
+      // Unblock Overview as soon as balances land.
+      setLoading(false);
 
+      const leaveData = await leavePromise;
       const rows = Array.isArray(leaveData?.leaves)
         ? (leaveData.leaves as LeaveRow[])
         : [];
       setLeaves(rows);
     } catch {
       setError("Network error loading leave ledger");
-    } finally {
       setLoading(false);
     }
   }, []);
@@ -556,15 +574,6 @@ export default function LeaveLedgerPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className={styles.page}>
-        <BackToDashboard />
-        <div className={styles.loading}>Loading leave ledger…</div>
-      </div>
-    );
-  }
-
   return (
     <div className={styles.page}>
       <BackToDashboard />
@@ -595,14 +604,19 @@ export default function LeaveLedgerPage() {
           onClick={() => selectTab("requests")}
         >
           My requests
-          <span className={styles.tabCount}>{requestCount}</span>
+          {requestCount > 0 ? (
+            <span className={styles.tabCount}>{requestCount}</span>
+          ) : null}
         </button>
       </div>
 
       <div className={styles.main}>
         {error ? <p className={styles.error}>{error}</p> : null}
+        {loading ? (
+          <div className={styles.loading}>Loading leave ledger…</div>
+        ) : null}
 
-        {tab === "overview" ? (
+        {!loading && tab === "overview" ? (
           <>
             <div className={`${styles.card} ${styles.hero}`}>
               <div className={styles.avatar} aria-hidden>
@@ -734,7 +748,7 @@ export default function LeaveLedgerPage() {
           </>
         ) : null}
 
-        {tab === "apply" ? (
+        {!loading && tab === "apply" ? (
           <>
             <h1 className={styles.applyTitle}>Apply for leave</h1>
             <p className={styles.applySub}>
@@ -922,7 +936,7 @@ export default function LeaveLedgerPage() {
           </>
         ) : null}
 
-        {tab === "requests" ? (
+        {!loading && tab === "requests" ? (
           <>
             <h1 className={styles.applyTitle}>My requests</h1>
             <p className={styles.applySub}>
@@ -1039,5 +1053,20 @@ export default function LeaveLedgerPage() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+export default function LeaveLedgerPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className={styles.page}>
+          <BackToDashboard />
+          <div className={styles.loading}>Loading leave ledger…</div>
+        </div>
+      }
+    >
+      <LeaveLedgerPageInner />
+    </Suspense>
   );
 }
