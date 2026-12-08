@@ -305,6 +305,10 @@
   margin-bottom: 16px;
 }
 
+.balanceRow3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .balanceCard {
   background: #fff;
   border: 1px solid #e8edf3;
@@ -314,8 +318,16 @@
   border-top: 4px solid #0f766e;
 }
 
-.balanceCard:last-child {
+.balanceCardBer {
   border-top-color: #ad7a2e;
+}
+
+.balanceCardMat {
+  border-top-color: #7c3aed;
+}
+
+.balanceCardPat {
+  border-top-color: #2563eb;
 }
 
 .balanceValue {
@@ -661,7 +673,8 @@
 
 @media (max-width: 820px) {
   .formGrid,
-  .balanceRow {
+  .balanceRow,
+  .balanceRow3 {
     grid-template-columns: 1fr;
   }
 

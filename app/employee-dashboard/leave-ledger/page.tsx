@@ -21,6 +21,11 @@ import {
   getLeaveCycleEndYmd,
   getLeaveCycleStartYmd,
 } from "@/lib/leave-ledger";
+import {
+  leaveCategoriesForEmployeeGender,
+  normalizeEmployeeGender,
+  type LeaveCategoryValue,
+} from "@/lib/leave-categories";
 import { LeaveDateInput } from "./LeaveDateInput";
 import styles from "./leave-ledger.module.css";
 
@@ -139,9 +144,18 @@ export default function LeaveLedgerPage() {
   const [annualAllowance, setAnnualAllowance] = useState(20);
   const [annualBalance, setAnnualBalance] = useState(20);
   const [bereavementBalance, setBereavementBalance] = useState(3);
+  const [maternityBalance, setMaternityBalance] = useState(0);
+  const [maternityAllowance, setMaternityAllowance] = useState(0);
+  const [paternityBalance, setPaternityBalance] = useState(0);
+  const [paternityAllowance, setPaternityAllowance] = useState(0);
+  const [employeeGender, setEmployeeGender] = useState("");
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
 
-  const [leaveType, setLeaveType] = useState<"annual" | "bereavement">("annual");
+  const [leaveType, setLeaveType] = useState<LeaveCategoryValue>("annual");
+  const leaveTypeOptions = useMemo(
+    () => leaveCategoriesForEmployeeGender(employeeGender),
+    [employeeGender],
+  );
   const [duration, setDuration] = useState<LeaveDuration>("full");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -229,6 +243,11 @@ export default function LeaveLedgerPage() {
         setAnnualAllowance(Number(bal.annualAllowance) || 20);
         setAnnualBalance(Number(bal.annualBalance) || 0);
         setBereavementBalance(Number(bal.bereavementBalance) || 0);
+        setMaternityBalance(Number(bal.maternityBalance) || 0);
+        setMaternityAllowance(Number(bal.maternityAllowance) || 0);
+        setPaternityBalance(Number(bal.paternityBalance) || 0);
+        setPaternityAllowance(Number(bal.paternityAllowance) || 0);
+        if (bal.gender) setEmployeeGender(String(bal.gender).trim());
       }
 
       const rows = Array.isArray(leaveData?.leaves)
@@ -245,6 +264,24 @@ export default function LeaveLedgerPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!leaveTypeOptions.some((c) => c.value === leaveType)) {
+      setLeaveType(leaveTypeOptions[0]?.value || "annual");
+    }
+  }, [leaveTypeOptions, leaveType]);
+
+  const genderNorm = normalizeEmployeeGender(employeeGender);
+  const showMaternity = genderNorm === "female" && maternityAllowance > 0;
+  const showPaternity = genderNorm === "male" && paternityAllowance > 0;
+  const maternityUsedDisplay = Math.max(
+    0,
+    Math.round((maternityAllowance - maternityBalance) * 2) / 2,
+  );
+  const paternityUsedDisplay = Math.max(
+    0,
+    Math.round((paternityAllowance - paternityBalance) * 2) / 2,
+  );
 
   const cycleStart =
     getLeaveCycleStartYmd(joinedDate) ||
@@ -403,6 +440,54 @@ export default function LeaveLedgerPage() {
       };
     }
 
+    if (leaveType === "maternity") {
+      const pendingMat = leaves
+        .filter(
+          (l) =>
+            String(l.status || "").toLowerCase() === "pending" &&
+            String(l.leave_category || "").toLowerCase() === "maternity",
+        )
+        .reduce((s, l) => s + (Number(l.total_days) || 0), 0);
+      const avail = Math.max(0, maternityBalance - pendingMat);
+      if (days > avail) {
+        return {
+          ok: false as const,
+          message: `Only ${fmtDays(avail)} maternity day(s) left.`,
+          days,
+          err: true as const,
+        };
+      }
+      return {
+        ok: true as const,
+        days,
+        message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(maternityAllowance)} maternity days.`,
+      };
+    }
+
+    if (leaveType === "paternity") {
+      const pendingPat = leaves
+        .filter(
+          (l) =>
+            String(l.status || "").toLowerCase() === "pending" &&
+            String(l.leave_category || "").toLowerCase() === "paternity",
+        )
+        .reduce((s, l) => s + (Number(l.total_days) || 0), 0);
+      const avail = Math.max(0, paternityBalance - pendingPat);
+      if (days > avail) {
+        return {
+          ok: false as const,
+          message: `Only ${fmtDays(avail)} paternity day(s) left.`,
+          days,
+          err: true as const,
+        };
+      }
+      return {
+        ok: true as const,
+        days,
+        message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(paternityAllowance)} paternity days.`,
+      };
+    }
+
     const avail = Math.max(0, annualBalance - pendingPoolDays);
     if (days > avail) {
       return {
@@ -424,6 +509,10 @@ export default function LeaveLedgerPage() {
     leaveType,
     leaves,
     bereavementBalance,
+    maternityBalance,
+    maternityAllowance,
+    paternityBalance,
+    paternityAllowance,
     annualBalance,
     annualAllowance,
     pendingPoolDays,
@@ -652,7 +741,11 @@ export default function LeaveLedgerPage() {
               Weekends aren&apos;t counted. At year close, up to {ENCASH_MAX_DAYS}{" "}
               remaining annual days may be encashed; the rest are forfeited.
             </p>
-            <div className={styles.balanceRow}>
+            <div
+              className={`${styles.balanceRow}${
+                showMaternity || showPaternity ? ` ${styles.balanceRow3}` : ""
+              }`}
+            >
               <div className={styles.balanceCard}>
                 <div className={styles.lbl}>Annual leave</div>
                 <div className={styles.balanceValue}>
@@ -664,7 +757,7 @@ export default function LeaveLedgerPage() {
                   <b>{fmtDays(pendingPoolDays)}</b>
                 </div>
               </div>
-              <div className={styles.balanceCard}>
+              <div className={`${styles.balanceCard} ${styles.balanceCardBer}`}>
                 <div className={styles.lbl}>Bereavement</div>
                 <div className={styles.balanceValue}>
                   {fmtDays(bereavementBalance)}
@@ -674,6 +767,30 @@ export default function LeaveLedgerPage() {
                   Used <b>{fmtDays(bereavementUsedDisplay)}</b>
                 </div>
               </div>
+              {showMaternity ? (
+                <div className={`${styles.balanceCard} ${styles.balanceCardMat}`}>
+                  <div className={styles.lbl}>Maternity</div>
+                  <div className={styles.balanceValue}>
+                    {fmtDays(maternityBalance)}
+                    <small> / {fmtDays(maternityAllowance)} left</small>
+                  </div>
+                  <div className={styles.cap}>
+                    Used <b>{fmtDays(maternityUsedDisplay)}</b>
+                  </div>
+                </div>
+              ) : null}
+              {showPaternity ? (
+                <div className={`${styles.balanceCard} ${styles.balanceCardPat}`}>
+                  <div className={styles.lbl}>Paternity</div>
+                  <div className={styles.balanceValue}>
+                    {fmtDays(paternityBalance)}
+                    <small> / {fmtDays(paternityAllowance)} left</small>
+                  </div>
+                  <div className={styles.cap}>
+                    Used <b>{fmtDays(paternityUsedDisplay)}</b>
+                  </div>
+                </div>
+              ) : null}
             </div>
             <div className={styles.card}>
               <div className={styles.formGrid}>
@@ -686,15 +803,14 @@ export default function LeaveLedgerPage() {
                     className={styles.select}
                     value={leaveType}
                     onChange={(e) =>
-                      setLeaveType(
-                        e.target.value === "bereavement"
-                          ? "bereavement"
-                          : "annual"
-                      )
+                      setLeaveType(e.target.value as LeaveCategoryValue)
                     }
                   >
-                    <option value="annual">Annual</option>
-                    <option value="bereavement">Bereavement</option>
+                    {leaveTypeOptions.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className={styles.field}>

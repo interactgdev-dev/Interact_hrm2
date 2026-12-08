@@ -24,12 +24,14 @@ import {
   backfillLeavesFromTickets,
   createLeaveTicketFromLeaveApplication,
   syncTicketFromLeaveDecision,
+  ticketIdFromLeaveReason,
 } from "@/lib/leave-ticket-sync";
 import {
   assertLeaveBalanceAllowsRequest,
   getEmployeeLeaveBalance,
 } from "@/lib/leave-balance";
 import { resolveEmployeeDisplayName } from "@/lib/dept-heads";
+import { EMPLOYEE_TICKETS_TABLE } from "@/lib/employee-tickets-table";
 
 /** Same ids as admin portal login (auth page / employee-shell). */
 const ADMIN_LOGIN_IDS = new Set(["admin@interact.com", "interactadmin", "admin"]);
@@ -672,6 +674,86 @@ export async function PATCH(req: NextRequest) {
     }
 
     return NextResponse.json({ success: false, error: "Invalid data" });
+  } catch (error) {
+    return NextResponse.json({
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/**
+ * DELETE: remove a leave request (HR / Admin / scoped approver).
+ * Also deletes the mirrored leave ticket when reason has [ticket:N].
+ */
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    let id = Number(searchParams.get("id") || "");
+    let actorId =
+      searchParams.get("actor") ||
+      searchParams.get("viewerId") ||
+      req.headers.get("x-hrm-employee-id") ||
+      req.headers.get("x-employee-id") ||
+      "";
+    let adminActor = false;
+    let loginId = "";
+    try {
+      const body = await req.json();
+      if (!Number.isFinite(id) || id <= 0) id = Number(body?.id);
+      if (body?.actor) actorId = String(body.actor);
+      adminActor = Boolean(body?.adminActor || body?.admin_actor);
+      loginId = String(body?.loginId || body?.login_id || "").trim();
+    } catch {
+      /* query-only delete */
+    }
+    if (!Number.isFinite(id) || id <= 0) {
+      return NextResponse.json(
+        { success: false, error: "Leave id is required" },
+        { status: 400 },
+      );
+    }
+
+    const [rows] = (await query(
+      `SELECT * FROM employee_leaves WHERE id = ? LIMIT 1`,
+      [id],
+    )) as any;
+    const leave = Array.isArray(rows) ? rows[0] : null;
+    if (!leave) {
+      return NextResponse.json(
+        { success: false, error: "Leave not found" },
+        { status: 404 },
+      );
+    }
+
+    const gate = await assertLeaveApprover(String(actorId || "").trim() || null, leave.employee_id, {
+      adminActor,
+      loginId,
+    });
+    if (!gate.ok) {
+      return NextResponse.json(
+        { success: false, error: gate.error },
+        { status: gate.status },
+      );
+    }
+
+    const ticketId = ticketIdFromLeaveReason(leave.reason);
+    await query(`DELETE FROM employee_leaves WHERE id = ?`, [id]);
+    if (ticketId) {
+      try {
+        await query(`DELETE FROM ${EMPLOYEE_TICKETS_TABLE} WHERE id = ?`, [
+          ticketId,
+        ]);
+        broadcastWsEvent({
+          type: "ticket_update",
+          ticket: { id: ticketId, deleted: true },
+        });
+      } catch {
+        /* non-fatal */
+      }
+    }
+    broadcastWsEvent({ type: "leave_update" });
+    return NextResponse.json({ success: true, deleted: true, id, ticket_id: ticketId });
   } catch (error) {
     return NextResponse.json({
       success: false,

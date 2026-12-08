@@ -17,7 +17,7 @@ import { displayLeaveReason } from "@/lib/leave-reason-display";
 import { canonicalLeaveCategoryKey, titleCaseLeaveCategory } from "@/lib/leave-categories";
 import { leaveEmployeeDisplayNames } from "@/lib/display-pseudonym";
 import { rowAllowedByScope, useViewerDataScope } from "@/lib/access-control/use-viewer-scope";
-import { toastError } from "@/lib/app-toast";
+import { toastError, toastSuccess } from "@/lib/app-toast";
 import {
   isCeoOrgRole,
   isManagerOrgRole,
@@ -560,6 +560,60 @@ export default function LeaveRequestsPanel({
     link.href = `/api/attachments/download?filename=${encodeURIComponent(filename)}`;
     link.download = filename;
     link.click();
+  };
+
+  const handleDeleteLeave = async (leave: { id?: number | string }) => {
+    const id = Number(leave?.id);
+    if (!Number.isFinite(id) || id <= 0) return;
+    if (
+      !window.confirm(
+        "Delete this leave request? Linked leave ticket (if any) will also be removed.",
+      )
+    ) {
+      return;
+    }
+    try {
+      let actor: string | undefined;
+      let loginId = "";
+      try {
+        const eid = String(localStorage.getItem("employeeId") || "").trim();
+        if (/^\d+$/.test(eid)) actor = eid;
+        loginId = String(localStorage.getItem("loginId") || "").trim();
+      } catch {
+        /* ignore */
+      }
+      const asAdmin = !actor && isAdminBrowserSession();
+      if (!actor && !asAdmin) {
+        toastError("Please sign in again — actor required to delete leave");
+        return;
+      }
+      const res = await fetch("/api/leaves", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          ...(actor
+            ? { "x-hrm-employee-id": actor, "x-employee-id": actor }
+            : {}),
+        },
+        body: JSON.stringify({
+          id,
+          actor: actor || undefined,
+          adminActor: asAdmin || undefined,
+          loginId: asAdmin ? loginId || undefined : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.success === false) {
+        toastError(data?.error || "Could not delete leave request");
+        return;
+      }
+      toastSuccess("Leave request deleted");
+      void fetchLeaves();
+      setModalOpen(false);
+      setSelectedLeave(null);
+    } catch {
+      toastError("Network error deleting leave");
+    }
   };
 
   const handleAction = async (
@@ -1109,6 +1163,15 @@ export default function LeaveRequestsPanel({
                                     onClick={() => openModal(l)}
                                   >
                                     Reject
+                                  </button>
+                                ) : null}
+                                {isHrOrAdmin ? (
+                                  <button
+                                    type="button"
+                                    className={styles.btnDelete}
+                                    onClick={() => handleDeleteLeave(l)}
+                                  >
+                                    Delete
                                   </button>
                                 ) : null}
                                 {!isHrOrAdmin && !showApprove && !canRejectLeave(l) ? (
