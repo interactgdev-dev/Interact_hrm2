@@ -27,6 +27,14 @@ const EXIT_BEFORE_SHIFT_END_MS = 60 * 60 * 1000;
 const EXIT_AFTER_SHIFT_END_MS = 2 * 60 * 60 * 1000;
 /** Early arrival: count punches up to this long before shift start as T.Punch In. */
 const ENTRY_BEFORE_SHIFT_START_MS = 4 * 60 * 60 * 1000;
+/**
+ * Evening day shifts (e.g. Developer 18:00–23:00): late outs after midnight
+ * still belong to the shift day until this morning cap (not next day's T.In).
+ * 2h-after-end alone cut off real outs like 03:06 AM and wrongly kept 12:28 AM.
+ */
+const EVENING_DAY_EXIT_MORNING_CAP = "08:00:00";
+/** Treat as evening day shift when scheduled end is at/after this hour. */
+const EVENING_DAY_END_HOUR = 17;
 
 export type TungstenPunchContext = {
   zkRows: Record<string, unknown>[];
@@ -532,7 +540,39 @@ function assignSessionPunchOut(
   return undefined;
 }
 
-/** Shift-day punches: include next-morning exits for overnight shifts. */
+/**
+ * Last instant (inclusive) to collect T.Out punches for a shift day.
+ * Overnight / evening day shifts may include next-calendar-morning exits.
+ */
+function exitCollectUntilMsForShiftDay(
+  sessionDate: string,
+  shift: ShiftDayTiming,
+  shiftEndMs: number,
+): number {
+  let until = shiftEndMs + EXIT_AFTER_SHIFT_END_MS;
+  const start = parseShiftTimeToHms(shift.startTime);
+  const end = parseShiftTimeToHms(shift.endTime);
+  if (!start || !end) return until;
+
+  const overnight = end.h * 60 + end.m <= start.h * 60 + start.m;
+  const eveningDay =
+    !overnight && end.h * 60 + end.m >= EVENING_DAY_END_HOUR * 60;
+  if (!overnight && !eveningDay) return until;
+
+  const nextDate = addDaysToDateKey(sessionDate, 1);
+  const morningCapMs = wallClockToEpochMs(
+    nextDate,
+    overnight
+      ? PUNCH_ONLY_MIDNIGHT_EXIT_MORNING_CAP
+      : EVENING_DAY_EXIT_MORNING_CAP,
+  );
+  const nextStartMs = wallClockToEpochMs(nextDate, shift.startTime);
+  if (morningCapMs != null) until = Math.max(until, morningCapMs);
+  if (nextStartMs != null) until = Math.min(until, nextStartMs - 1);
+  return until;
+}
+
+/** Shift-day punches: include next-morning exits for overnight / evening day shifts. */
 function collectShiftDayPunches(
   tungstenByTime: TungstenEvent[],
   sessionDate: string,
@@ -546,7 +586,9 @@ function collectShiftDayPunches(
   if (!start || !end) return onDay;
 
   const overnight = end.h * 60 + end.m <= start.h * 60 + start.m;
-  if (!overnight) return onDay;
+  const eveningDay =
+    !overnight && end.h * 60 + end.m >= EVENING_DAY_END_HOUR * 60;
+  if (!overnight && !eveningDay) return onDay;
 
   const nextDate = addDaysToDateKey(sessionDate, 1);
   const shiftEndMs = computeShiftEndEpochMs(
@@ -557,13 +599,14 @@ function collectShiftDayPunches(
     },
     sessionDate,
   );
-  const windowEnd =
-    shiftEndMs != null ? shiftEndMs + EXIT_AFTER_SHIFT_END_MS : null;
+  if (shiftEndMs == null) return onDay;
+  const windowEnd = exitCollectUntilMsForShiftDay(
+    sessionDate,
+    shift,
+    shiftEndMs,
+  );
   const nextDay = tungstenByTime.filter(
-    (t) =>
-      t.date === nextDate &&
-      windowEnd != null &&
-      t.atMs <= windowEnd,
+    (t) => t.date === nextDate && t.atMs <= windowEnd,
   );
   return [...onDay, ...nextDay];
 }
@@ -688,7 +731,11 @@ function firstLastPunchForShiftDay(
     return { punchIn, punchOut };
   }
 
-  const collectUntilMs = shiftEndMs + EXIT_AFTER_SHIFT_END_MS;
+  const collectUntilMs = exitCollectUntilMsForShiftDay(
+    sessionDate,
+    shift,
+    shiftEndMs,
+  );
   const dayPunches = tungstenByTime
     .filter((t) => t.atMs >= entryFromMs && t.atMs <= collectUntilMs)
     .sort((a, b) => a.atMs - b.atMs);
@@ -739,7 +786,11 @@ function punchesInShiftWindow(
     shiftStartMs,
     crossesMidnight,
   );
-  const collectUntilMs = shiftEndMs + EXIT_AFTER_SHIFT_END_MS;
+  const collectUntilMs = exitCollectUntilMsForShiftDay(
+    sessionDate,
+    shift,
+    shiftEndMs,
+  );
   return tungstenByTime
     .filter((t) => t.atMs >= entryFromMs && t.atMs <= collectUntilMs)
     .sort((a, b) => a.atMs - b.atMs);
@@ -767,8 +818,9 @@ function appendZkOnlyDaySessions(
     if (date < zkDateFrom || date > zkDateTo) continue;
     if (coveredDates.has(date)) continue;
 
-    // Overnight carry: punches on this calendar morning that belong to previous shift day
-    // must NOT become a new "T.Punch In" row (e.g. Fri 1:02 AM closing Thu open session).
+    // Overnight / evening-day carry: punches on this calendar morning that belong
+    // to previous shift day must NOT become a new "T.Punch In" row
+    // (e.g. Fri 3:06 AM closing Thu Developer 18:00–23:00 session).
     const prevDate = addDaysToDateKey(date, -1);
     const prevSession = sessions.find((s) => s.sessionDate === prevDate);
     const prevShift = resolveShift?.(prevDate) ?? null;
@@ -779,7 +831,12 @@ function appendZkOnlyDaySessions(
         !!start &&
         !!end &&
         end.h * 60 + end.m <= start.h * 60 + start.m;
-      if (overnight) {
+      const eveningDay =
+        !!start &&
+        !!end &&
+        !overnight &&
+        end.h * 60 + end.m >= EVENING_DAY_END_HOUR * 60;
+      if (overnight || eveningDay) {
         const prevEndMs = computeShiftEndEpochMs(
           {
             start_time: prevShift.startTime,
@@ -789,7 +846,11 @@ function appendZkOnlyDaySessions(
           prevDate,
         );
         if (prevEndMs != null) {
-          const windowEnd = prevEndMs + EXIT_AFTER_SHIFT_END_MS;
+          const windowEnd = exitCollectUntilMsForShiftDay(
+            prevDate,
+            prevShift,
+            prevEndMs,
+          );
           const dayPunches = tungstenByTime.filter((t) => t.date === date);
           const allCarryOver =
             dayPunches.length > 0 &&
