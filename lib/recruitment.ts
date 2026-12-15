@@ -296,20 +296,45 @@ export async function listJobOpenings(opts?: {
   const params: unknown[] = [];
   let where = "WHERE 1=1";
   if (opts?.status) {
-    where += " AND j.status = ?";
+    where += " AND status = ?";
     params.push(opts.status);
   }
+  // Keep this SQL adapter-simple (no correlated SELECT counts) — Mongo on 10.98
+  // cannot evaluate subqueries in the SELECT list.
   const [rows] = (await query(
-    `SELECT j.*,
-      (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id) AS applications_total,
-      (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id AND a.match_status = 'best_match') AS applications_best,
-      (SELECT COUNT(*) FROM job_applications a WHERE a.job_id = j.id AND a.match_status = 'discarded') AS applications_discarded
-     FROM job_openings j
+    `SELECT * FROM job_openings
      ${where}
-     ORDER BY j.created_at DESC, j.id DESC`,
+     ORDER BY created_at DESC, id DESC`,
     params,
   )) as any;
-  return Array.isArray(rows) ? (rows as JobOpening[]) : [];
+  const openings = Array.isArray(rows) ? (rows as JobOpening[]) : [];
+  if (!openings.length) return openings;
+
+  const [appRows] = (await query(
+    `SELECT job_id, match_status FROM job_applications`,
+  )) as any;
+  const totals = new Map<number, { total: number; best: number; discarded: number }>();
+  if (Array.isArray(appRows)) {
+    for (const a of appRows as { job_id: number; match_status?: string }[]) {
+      const jobId = Number(a.job_id);
+      if (!Number.isFinite(jobId)) continue;
+      const cur = totals.get(jobId) || { total: 0, best: 0, discarded: 0 };
+      cur.total += 1;
+      if (a.match_status === "best_match") cur.best += 1;
+      if (a.match_status === "discarded") cur.discarded += 1;
+      totals.set(jobId, cur);
+    }
+  }
+
+  return openings.map((job) => {
+    const c = totals.get(Number(job.id)) || { total: 0, best: 0, discarded: 0 };
+    return {
+      ...job,
+      applications_total: c.total,
+      applications_best: c.best,
+      applications_discarded: c.discarded,
+    };
+  });
 }
 
 export async function getJobBySlug(slug: string): Promise<JobOpening | null> {
