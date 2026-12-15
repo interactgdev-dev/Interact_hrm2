@@ -5,8 +5,10 @@ import { createPortal } from "react-dom";
 import {
   descriptorToJson,
   ensureFaceModelsLoaded,
-  scanBlob,
-  scanVideoFrame,
+  ensureFaceWarmUp,
+  prefetchFaceModelAssets,
+  preloadFaceRuntime,
+  scanVideoFrameForSelfEnroll,
 } from "@/lib/face-client-engine";
 import { enrollmentPhotoApiUrl } from "@/lib/enrollment-photo-url";
 import {
@@ -76,9 +78,11 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dismissedUntilRef = useRef(0);
   const snoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completeRef = useRef(false);
+  const modelsPrefetchStartedRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -100,8 +104,13 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
   const startCamera = useCallback(async () => {
     stopCamera();
     try {
+      // Lower ideal res → faster getUserMedia + lighter face detect (still clear for enroll).
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 960 } },
+        video: {
+          facingMode: "user",
+          width: { ideal: 480 },
+          height: { ideal: 640 },
+        },
         audio: false,
       });
       streamRef.current = stream;
@@ -198,6 +207,21 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     return () => window.clearInterval(id);
   }, [needsEnrollment, refresh]);
 
+  // Prefetch TF + weights as soon as we know enroll is needed (before modal opens).
+  useEffect(() => {
+    if (!needsEnrollment || completeRef.current) return;
+    if (modelsPrefetchStartedRef.current) return;
+    modelsPrefetchStartedRef.current = true;
+    preloadFaceRuntime();
+    prefetchFaceModelAssets();
+    void ensureFaceModelsLoaded()
+      .then(() => ensureFaceWarmUp())
+      .then(() => setModelsReady(true))
+      .catch(() => {
+        /* modal path will surface error */
+      });
+  }, [needsEnrollment]);
+
   useEffect(() => {
     if (!visible) {
       stopCamera();
@@ -205,13 +229,20 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     }
     let cancelled = false;
     void (async () => {
-      try {
-        await ensureFaceModelsLoaded();
-        if (!cancelled) setModelsReady(true);
-      } catch {
-        if (!cancelled) setError("Face models failed to load. Refresh and retry.");
-      }
-      if (!cancelled) await startCamera();
+      // Camera + models in parallel (was serial → long "Loading…" before first Capture).
+      const modelsP = (async () => {
+        try {
+          await ensureFaceModelsLoaded();
+          await ensureFaceWarmUp();
+          if (!cancelled) setModelsReady(true);
+        } catch {
+          if (!cancelled) {
+            setError("Face models failed to load. Refresh and retry.");
+          }
+        }
+      })();
+      const camP = startCamera();
+      await Promise.all([modelsP, camP]);
     })();
     return () => {
       cancelled = true;
@@ -253,7 +284,9 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
     setError("");
     try {
       const video = videoRef.current;
-      const scan = await scanVideoFrame(video);
+      // Fast path: one detector pass (not multi-region + scanBlob ladder).
+      // Descriptor comes from the same mirrored crop used for live preview.
+      const scan = await scanVideoFrameForSelfEnroll(video);
       if (scan.status !== "ok") {
         setError(
           scan.status === "multiple"
@@ -263,36 +296,44 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
         return;
       }
 
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth || 480;
-      canvas.height = video.videoHeight || 640;
+      const maxW = 480;
+      const vw = video.videoWidth || 480;
+      const vh = video.videoHeight || 640;
+      const scale = Math.min(1, maxW / Math.max(vw, 1));
+      const cw = Math.max(160, Math.round(vw * scale));
+      const ch = Math.max(160, Math.round(vh * scale));
+
+      const canvas = captureCanvasRef.current || document.createElement("canvas");
+      captureCanvasRef.current = canvas;
+      canvas.width = cw;
+      canvas.height = ch;
       const ctx = canvas.getContext("2d");
       if (!ctx) {
         setError("Capture failed.");
         return;
       }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       // Mirror to match preview
-      ctx.translate(canvas.width, 0);
+      ctx.translate(cw, 0);
       ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(video, 0, 0, cw, ch);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
 
       const blob: Blob | null = await new Promise((resolve) =>
-        canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92),
+        canvas.toBlob((b) => resolve(b), "image/jpeg", 0.85),
       );
       if (!blob) {
         setError("Could not create photo.");
         return;
       }
 
-      // Re-scan blob (mirrored) for descriptor consistency with saved file
-      const blobScan = await scanBlob(blob);
-      const descriptor =
-        blobScan.status === "ok" ? blobScan.descriptor : scan.descriptor;
-
       const form = new FormData();
       form.append("employee_id", String(employeeId));
       form.append("file", blob, "self-enroll.jpg");
-      form.append("descriptor", JSON.stringify(descriptorToJson(descriptor)));
+      form.append(
+        "descriptor",
+        JSON.stringify(descriptorToJson(scan.descriptor)),
+      );
       form.append("source", "webcam");
 
       const res = await fetch("/api/face-self-enroll", {
@@ -391,10 +432,10 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
             <p className={styles.progress}>
               Saved {photos.length}/{RECOMMENDED_ENROLLMENT_MAX}
               {!modelsReady
-                ? " · Loading face models…"
+                ? " · Preparing face engine…"
                 : !cameraReady
                   ? " · Starting camera…"
-                  : ""}
+                  : " · Ready"}
             </p>
 
             <div className={styles.thumbs}>

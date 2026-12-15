@@ -22,6 +22,7 @@ let tf: TfModule | null = null;
 let loadPromise: Promise<void> | null = null;
 let runtimePreloadPromise: Promise<void> | null = null;
 let assetPrefetchPromise: Promise<void> | null = null;
+let warmUpPromise: Promise<void> | null = null;
 let modelsLoaded = false;
 
 /** Parse tfjs + face-api JS bundles early so weight download can overlap. */
@@ -175,9 +176,27 @@ async function warmUpInference(): Promise<void> {
     // making the first real "verifying" step fast instead of a cold start.
     await faceapi.nets.faceLandmark68TinyNet.detectLandmarks(canvas);
     await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(canvas);
+
+    // One full detect+landmark+descriptor path (matches live capture) so the
+    // first real Capture / Verify click is not a WebGL cold compile.
+    await faceapi
+      .detectAllFaces(canvas, LIVE_DESCRIPTOR)
+      .withFaceLandmarks(true)
+      .withFaceDescriptors();
   } catch {
     // Warm-up is best-effort; a failure here must not block real scans.
   }
+}
+
+/** Await shader compile after models load (self-enroll first Capture). */
+export function ensureFaceWarmUp(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (!warmUpPromise) {
+    warmUpPromise = modelsLoaded
+      ? warmUpInference()
+      : ensureFaceModelsLoaded().then(() => warmUpInference());
+  }
+  return warmUpPromise;
 }
 
 export async function ensureFaceModelsLoaded(opts?: {
@@ -222,8 +241,11 @@ export async function ensureFaceModelsLoaded(opts?: {
     ]);
 
     // Ready for scans immediately — warm-up in background (do not block UI).
+    // Callers that need a fast first Capture (self-enroll) should await
+    // ensureFaceWarmUp() before enabling the button.
     modelsLoaded = true;
-    void warmUpInference();
+    if (!warmUpPromise) warmUpPromise = warmUpInference();
+    void warmUpPromise;
   })();
 
   return loadPromise;
@@ -231,6 +253,7 @@ export async function ensureFaceModelsLoaded(opts?: {
 
 export function resetFaceModelsForRetry(): void {
   loadPromise = null;
+  warmUpPromise = null;
   modelsLoaded = false;
 }
 
@@ -791,6 +814,50 @@ export async function scanVideoFrameFast(
     coverage: box.height / canvas.height,
     score: hit.detection.score,
   };
+}
+
+/**
+ * Self-enroll Capture — one mirrored crop + one detector (no multi-region,
+ * no scanBlob brighten/multi-canvas ladder). First click stays snappy after warmup.
+ */
+export async function scanVideoFrameForSelfEnroll(
+  video: HTMLVideoElement
+): Promise<FaceScanOutcome> {
+  await ensureFaceModelsLoaded();
+  if (!LIVE_DESCRIPTOR || !LIVE_DESCRIPTOR_FALLBACK || !faceapi) {
+    return { status: "none" };
+  }
+
+  const canvas = drawVideoToCanvas(video, "crop", 320);
+  if (!canvas) return { status: "none" };
+
+  for (const detector of [LIVE_DESCRIPTOR, LIVE_DESCRIPTOR_FALLBACK]) {
+    const results = (await faceapi
+      .detectAllFaces(canvas, detector)
+      .withFaceLandmarks(true)
+      .withFaceDescriptors()) as WithDescriptor[];
+
+    const significant = results.filter(
+      (r) =>
+        r.detection.box.width * r.detection.box.height >=
+        minArea(canvas, ENROLL_MIN_FACE_AREA_RATIO),
+    );
+    if (significant.length >= 2) {
+      return { status: "multiple", count: significant.length };
+    }
+    const hit = significant.find((r) => r.descriptor);
+    if (hit?.descriptor) {
+      const box = hit.detection.box;
+      return {
+        status: "ok",
+        descriptor: hit.descriptor,
+        coverage: (box.width * box.height) / (canvas.width * canvas.height),
+        score: hit.detection.score,
+      };
+    }
+  }
+
+  return { status: "none" };
 }
 
 export async function scanBlob(blob: Blob): Promise<FaceScanOutcome> {
