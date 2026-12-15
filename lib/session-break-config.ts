@@ -35,8 +35,8 @@ export const REFRESHMENT_BREAK_CONFIG: SessionBreakConfig = {
   startAction: "refreshment_start",
   endAction: "refreshment_end",
   lockPrefix: "refreshment_break_start_emp_",
-  label: "Refreshment",
-  shortLabel: "Refreshment",
+  label: "Rest Room Break",
+  shortLabel: "Rest Room",
   cardClass: "cardRefreshment",
   titleClass: "titleRefreshment",
   btnClass: "btnRefreshment",
@@ -78,7 +78,7 @@ export const SESSION_BREAK_CONFIGS: Record<SessionBreakKind, SessionBreakConfig>
 
 export function breakTypeLabel(breakType: string | null | undefined): string {
   if (breakType === "prayer_break") return "Prayer Break";
-  if (breakType === "refreshment_break") return "Refreshment";
+  if (breakType === "refreshment_break") return "Rest Room Break";
   if (breakType === "meeting_break") return "Meeting";
   return "Break";
 }

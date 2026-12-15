@@ -634,13 +634,6 @@ export default function DashboardHomeView(props: DashboardHomeViewProps) {
                 </div>
               ))}
             </div>
-            <button
-              type="button"
-              className={styles.linkBtn}
-              onClick={() => onNavigate("/employee-dashboard/leave")}
-            >
-              Request leave →
-            </button>
           </article>
 
           <article className={styles.panel}>
