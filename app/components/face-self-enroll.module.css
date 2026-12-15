@@ -66,9 +66,12 @@
 .video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* contain = full camera FOV (cover was cropping → face looked overly zoomed) */
+  object-fit: contain;
+  object-position: center;
   display: block;
   transform: scaleX(-1);
+  background: #0f172a;
 }
 
 .side {

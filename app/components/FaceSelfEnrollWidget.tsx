@@ -37,7 +37,7 @@ const POLL_MS = 45_000;
 const POSE_STEPS = [
   {
     label: "Look straight at the camera",
-    hint: "Front face · eyes open · fill the oval",
+                hint: "Front face · eyes open · keep shoulders in frame",
   },
   {
     label: "Turn slightly to your left",
@@ -104,12 +104,12 @@ export function FaceSelfEnrollWidget({ employeeId }: { employeeId: string }) {
   const startCamera = useCallback(async () => {
     stopCamera();
     try {
-      // Lower ideal res → faster getUserMedia + lighter face detect (still clear for enroll).
+      // Landscape ideal — portrait/cover combo made the face look overly zoomed-in.
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: "user",
-          width: { ideal: 480 },
-          height: { ideal: 640 },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
         },
         audio: false,
       });
