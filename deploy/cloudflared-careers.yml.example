@@ -1,0 +1,34 @@
+# Cloudflare Tunnel — public Careers only (copy on 10.98, fill tunnel id + credentials)
+#
+# Install: https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/install-and-setup/
+#   curl -L https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /usr/local/bin/cloudflared
+#   chmod +x /usr/local/bin/cloudflared
+#
+# Login + create tunnel (once):
+#   cloudflared tunnel login
+#   cloudflared tunnel create interact-hrm-careers
+#   # credentials JSON lands in ~/.cloudflared/<TUNNEL_ID>.json
+#
+# DNS (Cloudflare dashboard for interactglobals.com):
+#   CNAME  careers  ->  <TUNNEL_ID>.cfargotunnel.com  (Proxied / orange cloud)
+#
+# Point this file's credentials-file + tunnel id, then:
+#   sudo mkdir -p /etc/cloudflared
+#   sudo cp this-file /etc/cloudflared/config.yml
+#   sudo cp ~/.cloudflared/<TUNNEL_ID>.json /etc/cloudflared/
+#   sudo cloudflared service install
+#   sudo systemctl enable --now cloudflared
+#
+# Local HRM on 10.98 is usually http://127.0.0.1:3000 (PM2). If you terminate TLS
+# on nginx at 8443 instead, change "service" to https://127.0.0.1:8443 and set
+#   originRequest: { noTLSVerify: true }  when using a self-signed cert.
+
+tunnel: REPLACE_TUNNEL_ID
+credentials-file: /etc/cloudflared/REPLACE_TUNNEL_ID.json
+
+ingress:
+  # Public hostname → local Next.js (middleware locks non-careers paths)
+  - hostname: careers.interactglobals.com
+    service: http://127.0.0.1:3000
+  # Catch-all (required)
+  - service: http_status:404

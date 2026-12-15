@@ -1,21 +1,13 @@
 <!--
   WordPress: https://interactglobals.com/apply-for-job/
-  Elementor → HTML widget (replace the previous snippet with this).
+  Elementor → HTML widget
+
+  Public embed host (Cloudflare Tunnel → 10.98 careers only):
+    https://careers.interactglobals.com
+  Do NOT use hrm.ig.com here — that name is office LAN DNS only (phones fail).
 
   LinkedIn DIRECT FORM:
     https://interactglobals.com/apply-for-job/?role=full-stack-developer
-
-  All roles:
-    https://interactglobals.com/apply-for-job/
-
-  Security (still enforced without iframe sandbox — sandbox broke iOS/mobile blank):
-  - Iframe src ONLY from allowlisted HTTPS HRM host
-  - ?role= slug-sanitized
-  - postMessage origin + source checks
-  - HRM CSP frame-ancestors already limits who can embed
-
-  Mobile fix: real src on the iframe (not about:blank) so content loads even if
-  Elementor delays/strips script execution on phones.
 -->
 <style id="ig-hrm-careers-takeover">
   body.page #secondary,
@@ -49,19 +41,16 @@
     border: 0;
     display: block;
     background: #ffffff;
-    /* Desktop: tall enough for job list + form */
     min-height: calc(100vh - 80px);
     height: 2200px;
   }
   @media (max-width: 768px) {
     .ig-hrm-careers-frame {
-      /* Mobile: use visible viewport height; avoid zero-height / clipped embeds */
       width: 100% !important;
       min-height: 70vh;
       min-height: 70dvh;
       height: calc(100vh - 140px);
       height: calc(100dvh - 140px);
-      max-height: none;
     }
   }
 </style>
@@ -71,7 +60,7 @@
     id="ig-hrm-careers-frame"
     class="ig-hrm-careers-frame"
     title="Interact Global — Careers apply"
-    src="https://hrm.ig.com/careers?embed=1"
+    src="https://careers.interactglobals.com/careers?embed=1"
     loading="eager"
     referrerpolicy="strict-origin-when-cross-origin"
     allow="fullscreen"
@@ -81,8 +70,8 @@
 
 <script>
   (function () {
-    // === ALLOWLIST — do not load any other host into this iframe ===
-    var ALLOWED_HRM_ORIGINS = ["https://hrm.ig.com"];
+    // Public Cloudflare Tunnel host (not office-only hrm.ig.com)
+    var ALLOWED_HRM_ORIGINS = ["https://careers.interactglobals.com"];
 
     function isAllowedOrigin(origin) {
       origin = String(origin || "").replace(/\/$/, "");
@@ -92,11 +81,6 @@
       return false;
     }
 
-    function pickHrmBase() {
-      return ALLOWED_HRM_ORIGINS[0];
-    }
-
-    /** Only safe job slugs: letters, numbers, dash, underscore */
     function safeRoleSlug(raw) {
       var s = String(raw || "").trim().toLowerCase();
       if (!s || s.length > 80) return "";
@@ -104,7 +88,7 @@
       return s;
     }
 
-    var HRM_EMBED_BASE = pickHrmBase();
+    var HRM_EMBED_BASE = ALLOWED_HRM_ORIGINS[0];
     var frame = document.getElementById("ig-hrm-careers-frame");
     if (!frame) return;
 
@@ -119,12 +103,7 @@
           "?embed=1"
         : HRM_EMBED_BASE + "/careers?embed=1";
 
-      var parsed = new URL(src);
-      if (!isAllowedOrigin(parsed.origin)) {
-        console.warn("[IG HRM] blocked non-allowlisted embed URL");
-        return;
-      }
-      // Only rewrite when needed (default HTML src already loads careers list)
+      if (!isAllowedOrigin(new URL(src).origin)) return;
       if (frame.getAttribute("src") !== src) frame.src = src;
     } catch (e) {
       frame.src = HRM_EMBED_BASE + "/careers?embed=1";
@@ -133,11 +112,9 @@
     window.addEventListener("message", function (ev) {
       if (!isAllowedOrigin(ev.origin)) return;
       if (frame.contentWindow && ev.source !== frame.contentWindow) return;
-
       var data = ev && ev.data;
       if (!data || typeof data !== "object") return;
       if (data.type !== "hrm-careers-scroll-top") return;
-
       try {
         var top =
           (frame.getBoundingClientRect().top || 0) +
@@ -147,9 +124,7 @@
           left: 0,
           behavior: "auto",
         });
-      } catch (err) {
-        /* ignore */
-      }
+      } catch (err) {}
     });
   })();
 </script>
