@@ -23,6 +23,14 @@ const TardyNoteWidget = dynamic(
   { ssr: false, loading: () => null },
 );
 
+const FaceSelfEnrollWidget = dynamic(
+  () =>
+    import("../components/FaceSelfEnrollWidget").then(
+      (m) => m.FaceSelfEnrollWidget,
+    ),
+  { ssr: false, loading: () => null },
+);
+
 type TicketWidgetRow = {
   id: number;
   ticket_number: string;
@@ -363,6 +371,7 @@ export default function DashboardHomeView(props: DashboardHomeViewProps) {
     <div className={styles.page}>
       <div className={styles.inner}>
         {employeeId ? <TardyNoteWidget employeeId={employeeId} variant="slack" /> : null}
+        {employeeId ? <FaceSelfEnrollWidget employeeId={employeeId} /> : null}
 
         <div className={styles.greetingActions}>
           <div className={styles.greetingMeta}>

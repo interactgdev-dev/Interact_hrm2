@@ -95,6 +95,100 @@ async function postToAgent(payload: BridgeResult, checkId: string | null) {
   }
 }
 
+/** Skip FaceVerify Ask-HR when employee must self-capture photos in the HRM tab. */
+function PresenceSilentFaceGate({
+  employeeId,
+  employeeName,
+  clearBackdrop,
+  onResult,
+  onCancelled,
+}: {
+  employeeId: string;
+  employeeName: string;
+  clearBackdrop: boolean;
+  onResult: (r: {
+    verified: boolean;
+    code: string;
+    error?: string | null;
+    similarity?: number | null;
+  }) => void;
+  onCancelled: () => void;
+}) {
+  const [mode, setMode] = React.useState<"loading" | "verify" | "blocked">("loading");
+  const [blockMsg, setBlockMsg] = React.useState("");
+
+  React.useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const params = new URLSearchParams({
+          employeeId,
+          employeeName: employeeName || "",
+        });
+        const res = await fetch(`/api/biometric/status?${params}`, { cache: "no-store" });
+        const data = await res.json();
+        if (cancelled) return;
+        if (data?.selfEnrollRequired && !data?.selfEnrollComplete) {
+          setBlockMsg(
+            "Complete self face enrollment in Interact HRM (5 photos after clock-in). HR does not enroll this for you.",
+          );
+          setMode("blocked");
+          onResult({
+            verified: false,
+            code: "self_enroll_pending",
+            error: "Complete self face enrollment first",
+            similarity: null,
+          });
+          return;
+        }
+        if (!data?.enrolled) {
+          setBlockMsg("Face not enrolled yet. Use self-enroll in HRM or ask HR if required.");
+          setMode("blocked");
+          onResult({
+            verified: false,
+            code: "not_enrolled",
+            error: "Face not enrolled",
+            similarity: null,
+          });
+          return;
+        }
+        setMode("verify");
+      } catch {
+        if (!cancelled) setMode("verify");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId, employeeName, onResult]);
+
+  if (mode === "loading") {
+    return (
+      <div style={{ padding: 24, textAlign: "center", color: "#64748b" }}>
+        Checking enrollment…
+      </div>
+    );
+  }
+  if (mode === "blocked") {
+    return (
+      <div style={{ padding: 24, maxWidth: 360, textAlign: "center", color: "#0f172a" }}>
+        <p style={{ fontWeight: 700, marginBottom: 8 }}>Self face enrollment needed</p>
+        <p style={{ fontSize: 14, color: "#475569", lineHeight: 1.45 }}>{blockMsg}</p>
+      </div>
+    );
+  }
+
+  return (
+    <GuardIdleFaceVerifyModal
+      employeeId={employeeId}
+      employeeName={employeeName}
+      clearBackdrop={clearBackdrop}
+      onResult={onResult}
+      onCancelled={onCancelled}
+    />
+  );
+}
+
 export default function PresenceSilentClient({
   initialEmployeeId,
   initialEmployeeName,
@@ -264,7 +358,7 @@ export default function PresenceSilentClient({
       }}
     >
       {ready && employeeId ? (
-        <GuardIdleFaceVerifyModal
+        <PresenceSilentFaceGate
           key={sessionKey}
           employeeId={employeeId}
           employeeName={employeeName || "Employee"}

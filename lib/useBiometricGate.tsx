@@ -5,6 +5,7 @@ import type { BiometricAction } from "@/lib/face-types";
 import { FaceVerifyModal } from "@/app/components/FaceVerifyModal";
 import { ensureFaceModelsLoaded } from "@/lib/face-client-engine";
 import { toastInfo } from "@/lib/app-toast";
+import { notifyOpenFaceSelfEnroll } from "@/lib/ui-sync/breakPrayerDataRefresh";
 
 type PendingAction = {
   action: BiometricAction;
@@ -18,6 +19,10 @@ type BioStatus = {
   enrollmentCount: number;
   descriptorCount: number;
   needsDescriptorRefresh: boolean;
+  /** Admin required self-capture; clock-in must not be blocked for this. */
+  selfEnrollRequired: boolean;
+  selfEnrollComplete: boolean;
+  allowClockInWithoutFace: boolean;
   loading: boolean;
 };
 
@@ -53,6 +58,9 @@ export function useBiometricGate(
     enrollmentCount: 0,
     descriptorCount: 0,
     needsDescriptorRefresh: false,
+    selfEnrollRequired: false,
+    selfEnrollComplete: false,
+    allowClockInWithoutFace: false,
     loading: true,
   });
   const [pending, setPending] = React.useState<PendingAction | null>(null);
@@ -71,6 +79,9 @@ export function useBiometricGate(
         enrollmentCount: 0,
         descriptorCount: 0,
         needsDescriptorRefresh: false,
+        selfEnrollRequired: false,
+        selfEnrollComplete: false,
+        allowClockInWithoutFace: false,
         loading: false,
       });
       return;
@@ -82,6 +93,12 @@ export function useBiometricGate(
       });
       const res = await fetch(`/api/biometric/status?${params}`, { cache: "no-store" });
       const data = await res.json();
+      const selfEnrollRequired = Boolean(data.selfEnrollRequired);
+      const selfEnrollComplete = Boolean(data.selfEnrollComplete);
+      const allowClockInWithoutFace = Boolean(
+        data.allowClockInWithoutFace ??
+          (selfEnrollRequired && !selfEnrollComplete),
+      );
       setBioStatus({
         enforcementRequired: Boolean(data.enforcementRequired ?? data.enabled),
         connected: Boolean(data.connected ?? true),
@@ -89,6 +106,9 @@ export function useBiometricGate(
         enrollmentCount: Number(data.enrollmentCount ?? 0),
         descriptorCount: Number(data.descriptorCount ?? 0),
         needsDescriptorRefresh: Boolean(data.needsDescriptorRefresh),
+        selfEnrollRequired,
+        selfEnrollComplete,
+        allowClockInWithoutFace,
         loading: false,
       });
     } catch {
@@ -177,6 +197,13 @@ export function useBiometricGate(
   const runWithVerify = React.useCallback(
     (action: BiometricAction, callback: (biometricToken: string | null) => void | Promise<void>) => {
       const proceed = (status: BioStatus) => {
+        // Self-enroll: always allow Clock In without face verify. Modal opens after
+        // attendance saves (FaceSelfEnrollWidget), not before.
+        if (action === "clock_in" && status.allowClockInWithoutFace) {
+          void callback(null);
+          return;
+        }
+
         // If enforcement is on but models are still downloading, do NOT block the
         // click — the verify modal starts the camera and loads the engine in
         // parallel, showing its own "Loading face engine…" state.
@@ -190,6 +217,18 @@ export function useBiometricGate(
         }
 
         if (!status.enrolled) {
+          if (status.selfEnrollRequired && !status.selfEnrollComplete) {
+            // Employee enrolls themselves — never "Ask HR", never FaceVerify modal.
+            if (action === "clock_in") {
+              void callback(null);
+              return;
+            }
+            notifyOpenFaceSelfEnroll();
+            toastInfo(
+              "Capture your 5 face photos first (self-enroll). HR does not enroll this for you.",
+            );
+            return;
+          }
           if (status.needsDescriptorRefresh || status.enrollmentCount >= 3) {
             toastInfo(
               "Your photos are saved but face profiles need a one-time refresh. Ask HR to open Admin → Face Enrollment, select your name — it will auto-update in a few seconds."

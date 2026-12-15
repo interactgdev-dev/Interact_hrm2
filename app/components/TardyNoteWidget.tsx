@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ATTENDANCE_DATA_CHANGED } from "@/lib/ui-sync/breakPrayerDataRefresh";
+import {
+  ATTENDANCE_DATA_CHANGED,
+  notifyAttendanceDataChanged,
+} from "@/lib/ui-sync/breakPrayerDataRefresh";
 import { getDateStringInTimeZone, SERVER_TIMEZONE } from "@/lib/timezone";
 import {
   countWords,
@@ -116,6 +119,8 @@ export function TardyNoteWidget({
         setVisible(false);
         setSelectedCode("");
         setOtherText("");
+        // Let FaceSelfEnrollWidget re-check after tardy is done.
+        notifyAttendanceDataChanged();
         return;
       }
       setMessage(data.error || "Could not submit");

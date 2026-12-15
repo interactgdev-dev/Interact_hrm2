@@ -1,0 +1,303 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  /* Below tardy modal (100000) so late reason shows first after clock-in */
+  z-index: 90000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.modal {
+  width: min(820px, 100%);
+  max-height: min(90vh, 520px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+  padding: 14px 16px 12px;
+  color: #0f172a;
+}
+
+.head {
+  flex: 0 0 auto;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.sub {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+.main {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.viewport {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0f172a;
+  aspect-ratio: 4 / 3;
+  width: 100%;
+  max-height: 100%;
+  align-self: stretch;
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transform: scaleX(-1);
+}
+
+.side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.poseCard {
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+}
+
+.poseTitle {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+  color: #0f766e;
+}
+
+.poseHint {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: #115e59;
+}
+
+.guideList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.guideList li {
+  font-size: 0.72rem;
+  color: #64748b;
+  padding-left: 12px;
+  position: relative;
+  line-height: 1.3;
+}
+
+.guideList li::before {
+  content: "•";
+  position: absolute;
+  left: 1px;
+  color: #14b8a6;
+  font-weight: 700;
+}
+
+.progress {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #64748b;
+  flex: 0 0 auto;
+}
+
+.thumbs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.thumb {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 1;
+  background: #f1f5f9;
+  border: 1px dashed #cbd5e1;
+}
+
+.thumbFilled {
+  border-style: solid;
+  border-color: #99f6e4;
+}
+
+.thumbImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.thumbEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 0.68rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.thumbDel {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.thumbDel:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.error {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #b91c1c;
+}
+
+.done {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.actions {
+  margin-top: auto;
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.btnPrimary {
+  flex: 1;
+  border: none;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #0f766e;
+  color: #fff;
+  font-weight: 650;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.btnPrimary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnGhost {
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  color: #334155;
+  font-weight: 600;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.btnClose {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 9px 14px;
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.btnClose:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btnClose:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.closeHint {
+  margin: 0;
+  font-size: 0.7rem;
+  color: #94a3b8;
+  text-align: center;
+  line-height: 1.3;
+}
+
+@media (max-width: 640px) {
+  .modal {
+    width: min(100%, 440px);
+    max-height: min(92vh, 640px);
+    overflow: hidden;
+  }
+
+  .main {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .viewport {
+    aspect-ratio: 16 / 10;
+    max-height: 200px;
+  }
+
+  .guideList {
+    display: none;
+  }
+
+  .sub {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}

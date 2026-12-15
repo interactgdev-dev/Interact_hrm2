@@ -35,34 +35,55 @@ function parseDescriptorJson(raw: unknown): number[] | null {
   return parsed as number[];
 }
 
+let enrollmentTableReady: Promise<void> | null = null;
+
 export async function ensureFaceEnrollmentTable() {
-  const conn = await pool.getConnection();
-  try {
-    await conn.execute(`
-      CREATE TABLE IF NOT EXISTS ${FACE_ENROLLMENT_TABLE} (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        employee_id VARCHAR(50) NOT NULL,
-        compreface_subject VARCHAR(255) NOT NULL,
-        compreface_image_id VARCHAR(64) NOT NULL,
-        local_path VARCHAR(512) NULL,
-        face_descriptor JSON NULL,
-        source ENUM('upload','webcam') NOT NULL DEFAULT 'upload',
-        enrolled_by VARCHAR(100) NULL,
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_compreface_image (compreface_image_id),
-        INDEX idx_employee (employee_id)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-    `);
+  if (enrollmentTableReady) return enrollmentTableReady;
+  enrollmentTableReady = (async () => {
+    const conn = await pool.getConnection();
     try {
-      await conn.execute(
-        `ALTER TABLE ${FACE_ENROLLMENT_TABLE} ADD COLUMN face_descriptor JSON NULL`
-      );
-    } catch {
-      // column already exists
+      await conn.execute(`
+        CREATE TABLE IF NOT EXISTS ${FACE_ENROLLMENT_TABLE} (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          employee_id VARCHAR(50) NOT NULL,
+          compreface_subject VARCHAR(255) NOT NULL,
+          compreface_image_id VARCHAR(64) NOT NULL,
+          local_path VARCHAR(512) NULL,
+          face_descriptor JSON NULL,
+          source ENUM('upload','webcam') NOT NULL DEFAULT 'upload',
+          enrolled_by VARCHAR(100) NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uq_compreface_image (compreface_image_id),
+          INDEX idx_employee (employee_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      `);
+      try {
+        const [cols] = await conn.query(
+          `SELECT 1 AS ok
+           FROM information_schema.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE()
+             AND TABLE_NAME = ?
+             AND COLUMN_NAME = 'face_descriptor'
+           LIMIT 1`,
+          [FACE_ENROLLMENT_TABLE],
+        );
+        const hasCol = Array.isArray(cols) && cols.length > 0;
+        if (!hasCol) {
+          await conn.execute(
+            `ALTER TABLE ${FACE_ENROLLMENT_TABLE} ADD COLUMN face_descriptor JSON NULL`,
+          );
+        }
+      } catch {
+        // column already exists / schema probe unavailable
+      }
+    } finally {
+      conn.release();
     }
-  } finally {
-    conn.release();
-  }
+  })().catch((err) => {
+    enrollmentTableReady = null;
+    throw err;
+  });
+  return enrollmentTableReady;
 }
 
 export async function getEnrollmentRowsForEmployee(

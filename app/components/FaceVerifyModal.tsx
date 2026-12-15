@@ -363,9 +363,43 @@ export function FaceVerifyModal({
           verifySuccessRef.current = true;
           setError(null);
           setStatus(PROMPT.notEnrolled);
-          setGuidance("Ask HR to enroll your face");
+          setGuidance("Loading…");
           busyRef.current = false;
           setVerifying(false);
+          // Self-enroll employees capture their own photos — never "Ask HR".
+          void (async () => {
+            try {
+              const params = new URLSearchParams({
+                employeeId: String(employeeId || ""),
+                employeeName: employeeName || "",
+              });
+              const st = await fetch(`/api/biometric/status?${params}`, {
+                cache: "no-store",
+              });
+              const data = await st.json();
+              if (data?.selfEnrollRequired && !data?.selfEnrollComplete) {
+                const { notifyOpenFaceSelfEnroll } = await import(
+                  "@/lib/ui-sync/breakPrayerDataRefresh"
+                );
+                setGuidance("Open self face capture — you enroll your own photos");
+                stopCamera();
+                if (presenceCheck) {
+                  onPresenceResultRef.current?.({
+                    verified: false,
+                    code: "self_enroll_pending",
+                    error: "Complete self face enrollment first",
+                    similarity: null,
+                  });
+                }
+                onClose();
+                notifyOpenFaceSelfEnroll();
+                return;
+              }
+            } catch {
+              /* fall through to HR message only when self-enroll is off */
+            }
+            setGuidance("Ask HR to enroll your face");
+          })();
           return;
         }
 

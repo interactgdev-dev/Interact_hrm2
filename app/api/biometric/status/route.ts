@@ -11,7 +11,11 @@ import {
   getDescriptorsForEmployee,
 } from "@/lib/face-enrollment-table";
 import { resolveEmployeeDbId } from "@/lib/resolve-employee-id";
-import { isEmployeeFaceVerificationEnabled } from "@/lib/employee-face-verification";
+import {
+  isEmployeeFaceSelfEnrollRequired,
+  isEmployeeFaceVerificationEnabled,
+} from "@/lib/employee-face-verification";
+import { RECOMMENDED_ENROLLMENT_MAX } from "@/lib/face-types";
 
 export const runtime = "nodejs";
 
@@ -22,33 +26,24 @@ export async function GET(req: NextRequest) {
   const config = await getFaceVerificationStatus();
   const globalEnabled = isFaceVerificationEnabled();
 
-  if (!globalEnabled) {
-    return NextResponse.json({
-      ...config,
-      enforcementRequired: false,
-      enabled: false,
-      connected: true,
-      enrolled: false,
-      enrollmentCount: 0,
-      descriptorCount: 0,
-      faceVerificationEnabledForEmployee: false,
-    });
-  }
-
-  let canonicalSubject: string | null = null;
+  let selfEnrollRequired = false;
+  let selfEnrollComplete = false;
   let enrollmentCount = 0;
   let descriptorCount = 0;
   let resolvedEmployeeId: string | null = null;
+  let canonicalSubject: string | null = null;
   let needsDescriptorRefresh = false;
 
   try {
     if (rawEmployeeId) {
       resolvedEmployeeId = await resolveEmployeeDbId(rawEmployeeId);
       const id = resolvedEmployeeId || rawEmployeeId;
+      selfEnrollRequired = await isEmployeeFaceSelfEnrollRequired(id);
       const enrollment = await getDescriptorsForEmployee(id);
       canonicalSubject = enrollment.subject;
       enrollmentCount = await countEnrollmentForEmployee(id);
       descriptorCount = await countDescriptorsForEmployee(id);
+      selfEnrollComplete = enrollmentCount >= RECOMMENDED_ENROLLMENT_MAX;
       needsDescriptorRefresh =
         enrollmentCount >= RECOMMENDED_ENROLLMENT_MIN &&
         descriptorCount < RECOMMENDED_ENROLLMENT_MIN;
@@ -57,15 +52,37 @@ export async function GET(req: NextRequest) {
     console.error("biometric/status error:", err);
   }
 
+  if (!globalEnabled) {
+    return NextResponse.json({
+      ...config,
+      enforcementRequired: false,
+      enabled: false,
+      connected: true,
+      enrolled: false,
+      enrollmentCount,
+      descriptorCount,
+      faceVerificationEnabledForEmployee: false,
+      selfEnrollRequired,
+      selfEnrollComplete,
+      allowClockInWithoutFace: selfEnrollRequired && !selfEnrollComplete,
+    });
+  }
+
   const enrolled = descriptorCount >= RECOMMENDED_ENROLLMENT_MIN;
 
-  let faceVerificationEnabledForEmployee = true;
+  let faceVerificationEnabledForEmployee = false;
   if (rawEmployeeId) {
     const id = resolvedEmployeeId || rawEmployeeId;
     faceVerificationEnabledForEmployee = await isEmployeeFaceVerificationEnabled(id);
   }
 
-  const enforcementRequired = globalEnabled && faceVerificationEnabledForEmployee;
+  // Self-enroll (photos only) must never force face-verify before clock-in.
+  // Employee clocks in first; FaceSelfEnrollWidget shows after.
+  const allowClockInWithoutFace = selfEnrollRequired && !selfEnrollComplete;
+  const enforcementRequired =
+    globalEnabled &&
+    faceVerificationEnabledForEmployee &&
+    !allowClockInWithoutFace;
 
   return NextResponse.json({
     ...config,
@@ -79,6 +96,9 @@ export async function GET(req: NextRequest) {
     enrollmentCount,
     descriptorCount,
     faceVerificationEnabledForEmployee,
+    selfEnrollRequired,
+    selfEnrollComplete,
+    allowClockInWithoutFace,
     similarityMin: getSimilarityMin(),
   });
 }
