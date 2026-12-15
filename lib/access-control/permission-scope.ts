@@ -128,6 +128,7 @@ const ALL_SCOPE_LABEL_BY_KEY: Record<string, string> = {
   "people.appraisals.view": "Pending appraisals (all departments)",
   "people.formats.view": "Form templates (all departments)",
   "people.recruitment.view": "Recruitment (all departments)",
+  "people.recruitment.manage": "Recruitment manage (move Best/Discarded)",
   "shifts.scheduler.view": "Shift scheduler (all departments)",
   "shifts.management.view": "Shift management (all departments)",
   "ops.tickets.view": "Ticket inbox (all departments)",

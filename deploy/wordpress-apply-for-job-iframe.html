@@ -1,0 +1,91 @@
+<!--
+  WordPress: https://interactglobals.com/apply-for-job/
+  Elementor → HTML widget (one-time).
+
+  LinkedIn DIRECT FORM (candidate lands on that job's form):
+    https://interactglobals.com/apply-for-job/?role=full-stack-developer
+    https://interactglobals.com/apply-for-job/?role=it-network-administrator
+
+  All roles list:
+    https://interactglobals.com/apply-for-job/
+
+  Set HRM_EMBED_BASE to your HRM host.
+    Production: var HRM_EMBED_BASE = "https://hrm.ig.com";
+    Staging:    var HRM_EMBED_BASE = "https://192.168.10.6:8443";
+-->
+<style id="ig-hrm-careers-takeover">
+  body.page #secondary,
+  body.page .widget-area,
+  body.page aside#secondary,
+  body.page .sidebar,
+  .ig-hrm-hide-wp .entry-title,
+  .ig-hrm-hide-wp .page-title,
+  .ig-hrm-hide-wp .entry-header,
+  .ig-hrm-hide-wp .entry-meta {
+    display: none !important;
+  }
+  body.page #primary,
+  body.page .content-area,
+  body.page .site-main,
+  body.page .entry-content {
+    max-width: 100% !important;
+    width: 100% !important;
+    float: none !important;
+    margin: 0 !important;
+  }
+  .ig-hrm-careers-frame {
+    width: 100%;
+    min-height: calc(100vh - 80px);
+    height: 2200px;
+    border: 0;
+    display: block;
+    background: #ffffff;
+  }
+</style>
+
+<div class="ig-hrm-hide-wp">
+  <iframe
+    id="ig-hrm-careers-frame"
+    class="ig-hrm-careers-frame"
+    title="Interact Global — Apply"
+    src="about:blank"
+    loading="eager"
+    allow="fullscreen"
+  ></iframe>
+</div>
+
+<script>
+  (function () {
+    var HRM_EMBED_BASE = "https://hrm.ig.com";
+    var frame = document.getElementById("ig-hrm-careers-frame");
+    if (!frame) return;
+    try {
+      var role = new URLSearchParams(window.location.search).get("role") || "";
+      role = String(role).trim();
+      // Direct form when ?role=slug is present; otherwise open roles list.
+      var src = role
+        ? HRM_EMBED_BASE +
+          "/careers/apply/" +
+          encodeURIComponent(role) +
+          "?embed=1"
+        : HRM_EMBED_BASE + "/careers?embed=1";
+      frame.src = src;
+    } catch (e) {
+      frame.src = HRM_EMBED_BASE + "/careers?embed=1";
+    }
+
+    // After submit, HRM posts hrm-careers-scroll-top → scroll WP page to the form top
+    window.addEventListener("message", function (ev) {
+      var data = ev && ev.data;
+      if (!data || data.type !== "hrm-careers-scroll-top") return;
+      try {
+        var top =
+          (frame.getBoundingClientRect().top || 0) +
+          (window.pageYOffset || document.documentElement.scrollTop || 0);
+        window.scrollTo({ top: Math.max(0, top - 12), left: 0, behavior: "auto" });
+      } catch (err) {
+        window.scrollTo(0, 0);
+      }
+    });
+  })();
+</script>

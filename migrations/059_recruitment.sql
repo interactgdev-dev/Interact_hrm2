@@ -1,0 +1,52 @@
+-- Recruitment Phase-1: job openings + candidate applications (public apply → HRM inbox).
+
+CREATE TABLE IF NOT EXISTS `job_openings` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `slug` varchar(120) NOT NULL,
+  `title` varchar(255) NOT NULL,
+  `department` varchar(120) DEFAULT NULL,
+  `company` varchar(160) NOT NULL DEFAULT 'Interact Global',
+  `location` varchar(255) NOT NULL,
+  `location_keywords` varchar(500) DEFAULT NULL,
+  `employment_type` varchar(40) NOT NULL DEFAULT 'Full-time',
+  `min_experience_years` int(11) NOT NULL DEFAULT 0,
+  `description` mediumtext,
+  `requirements` mediumtext,
+  `status` varchar(24) NOT NULL DEFAULT 'open',
+  `apply_token` varchar(64) NOT NULL,
+  `created_by_employee_id` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_job_openings_slug` (`slug`),
+  UNIQUE KEY `uq_job_openings_token` (`apply_token`),
+  KEY `idx_job_openings_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `job_applications` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `job_id` int(11) NOT NULL,
+  `full_name` varchar(200) NOT NULL,
+  `email` varchar(200) NOT NULL,
+  `phone` varchar(40) DEFAULT NULL,
+  `city` varchar(120) DEFAULT NULL,
+  `location_text` varchar(255) DEFAULT NULL,
+  `experience_years` decimal(4,1) DEFAULT NULL,
+  `current_title` varchar(160) DEFAULT NULL,
+  `cover_note` text,
+  `resume_file_name` varchar(255) DEFAULT NULL,
+  `resume_path` varchar(500) DEFAULT NULL,
+  `resume_size` int(11) DEFAULT NULL,
+  `match_status` varchar(24) NOT NULL DEFAULT 'discarded',
+  `match_score` int(11) NOT NULL DEFAULT 0,
+  `match_notes` varchar(500) DEFAULT NULL,
+  `source` varchar(80) NOT NULL DEFAULT 'public_apply',
+  `ip_address` varchar(64) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_job_applications_job` (`job_id`),
+  KEY `idx_job_applications_match` (`match_status`),
+  KEY `idx_job_applications_created` (`created_at`),
+  KEY `idx_job_applications_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

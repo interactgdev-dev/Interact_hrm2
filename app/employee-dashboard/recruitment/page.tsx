@@ -1,7 +1,1 @@
-"use client";
-
-import AdminPage from "../../recruitment/page";
-
-export default function EmployeeRecruitmentPage() {
-  return <AdminPage />;
-}
+export { default } from "@/app/recruitment/page";
