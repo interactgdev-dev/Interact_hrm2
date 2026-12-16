@@ -251,7 +251,9 @@ export function assertClaimedIsGalleryWinner(
   const runnerUp = ranked.find((h) => !aliases.has(h.employeeId));
   if (runnerUp) {
     const gap = runnerUp.bestDistance - winner.bestDistance;
-    // Clear separation from every other enrolled person.
+    // Claimed is already #1. Only block when the next identity is nearly as close.
+    // Do NOT reject solely because runnerUp also "passes" under a loose maxDistance
+    // (e.g. 0.45) — that caused endless Hold Still retries for genuine desks.
     if (gap < margin) {
       return {
         ok: false,
@@ -259,17 +261,6 @@ export function assertClaimedIsGalleryWinner(
         winnerId: runnerUp.employeeId,
         similarity: winner.similarity,
         reason: `Face is too close to employee ID ${runnerUp.employeeId} as well — hold still in good light and look straight at the camera.`,
-      };
-    }
-    // Another identity fully matches (multi-photo pass) → not unique.
-    // Single lucky photo near the band is NOT enough to block a clear winner.
-    if (runnerUp.pass) {
-      return {
-        ok: false,
-        code: "wrong_person",
-        winnerId: runnerUp.employeeId,
-        similarity: winner.similarity,
-        reason: `Face also matches employee ID ${runnerUp.employeeId}. Only a unique identity can proceed — recapture with face filling the oval, good light, looking straight.`,
       };
     }
   }
@@ -397,15 +388,7 @@ export function assertUniqueIdentity(
     };
   }
 
-  // Reject only when another person is clearly inside the accept band
-  // (not a near-miss single photo that inflated distance noise).
-  if (rival.distance <= maxDistance) {
-    return {
-      ok: false,
-      employeeId: rival.employeeId,
-      reason: `Face also matches employee ID ${rival.employeeId}. Hold still, face the camera, and recapture in good light.`,
-    };
-  }
-
+  // Claimed is nearer by >= margin. Do not reject just because a rival also
+  // sits under a loose maxDistance (0.45) — that blocked genuine verifies.
   return { ok: true };
 }

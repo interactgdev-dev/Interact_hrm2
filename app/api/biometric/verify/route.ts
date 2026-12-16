@@ -106,6 +106,16 @@ export async function POST(req: NextRequest) {
     const result = await verifyDescriptorsForEmployee(probes, resolvedId, employeeName);
 
     if (!result.verified) {
+      console.warn(
+        "[biometric/verify] fail",
+        JSON.stringify({
+          employeeId: resolvedId,
+          action,
+          code: result.code,
+          similarity: result.similarity ?? null,
+          reason: String(result.reason || "").slice(0, 160),
+        }),
+      );
       return NextResponse.json({
         success: false,
         verified: false,
