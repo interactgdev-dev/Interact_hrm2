@@ -28,12 +28,26 @@ import {
 } from "@/lib/recruitment";
 import { registerWordpressCareersCron } from "@/lib/register-wordpress-careers-cron";
 import { registerVercelCareersCron } from "@/lib/register-vercel-careers-cron";
+import { pushOpenJobsToVercelCareers } from "@/lib/vercel-careers-jobs-push";
 
 registerWordpressCareersCron();
 registerVercelCareersCron();
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Immediate open-positions sync to public Vercel careers (Stop Hiring / create / delete). */
+async function syncCareersCatalogNow(): Promise<{
+  careers_synced: number;
+  careers_sync_error?: string;
+}> {
+  const r = await pushOpenJobsToVercelCareers();
+  if (r.error) {
+    console.warn("[vercel-careers] immediate jobs push:", r.error);
+    return { careers_synced: 0, careers_sync_error: r.error };
+  }
+  return { careers_synced: r.count };
+}
 
 function viewerIdFrom(req: NextRequest, body?: Record<string, unknown>): string {
   return String(
@@ -262,12 +276,14 @@ export async function POST(req: NextRequest) {
       const careers_apply_url = job?.slug
         ? `${origin}/careers/apply/${encodeURIComponent(job.slug)}`
         : null;
+      const careers = await syncCareersCatalogNow();
       return NextResponse.json({
         success: true,
         job,
         fields: jobFields,
         careers_apply_url,
         google_form_url: job?.google_form_url || null,
+        ...careers,
       });
     }
 
@@ -338,6 +354,7 @@ export async function POST(req: NextRequest) {
       const careers_apply_url = job?.slug
         ? `${origin}/careers/apply/${encodeURIComponent(job.slug)}`
         : null;
+      const careers = await syncCareersCatalogNow();
       return NextResponse.json({
         success: true,
         job,
@@ -345,6 +362,7 @@ export async function POST(req: NextRequest) {
         careers_apply_url,
         google_form_url: job?.google_form_url || null,
         rematched,
+        ...careers,
       });
     }
 
@@ -402,7 +420,8 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
-      return NextResponse.json({ success: true, deleted: jobId });
+      const careers = await syncCareersCatalogNow();
+      return NextResponse.json({ success: true, deleted: jobId, ...careers });
     }
 
     if (action === "create_google_form") {
@@ -453,11 +472,14 @@ export async function POST(req: NextRequest) {
             "Could not update Google Form open/closed state — check form sharing";
         }
       }
+      // Immediate: paused jobs drop off Vercel open positions; resume republishes.
+      const careers = await syncCareersCatalogNow();
       return NextResponse.json({
         success: true,
         job: updated,
         status: next,
         google_form_warning,
+        ...careers,
       });
     }
 

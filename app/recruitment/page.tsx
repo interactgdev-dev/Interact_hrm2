@@ -572,9 +572,16 @@ export default function RecruitmentPage() {
       }
       toastSuccess(
         next === "paused"
-          ? "Paused — Google Form starts with JOB CLOSED; new CVs will not sync"
-          : "Hiring resumed — form title/description restored; you can sync new CVs",
+          ? data.careers_sync_error
+            ? "Paused in HRM — careers site sync failed (retry Stop Hiring)"
+            : "Stop Hiring — post removed from public open positions"
+          : data.careers_sync_error
+            ? "Hiring resumed in HRM — careers site sync failed (retry Hiring)"
+            : "Hiring resumed — post live on public open positions",
       );
+      if (data.careers_sync_error) {
+        toastError(String(data.careers_sync_error));
+      }
       if (data.google_form_warning) {
         toastError(String(data.google_form_warning));
       }
