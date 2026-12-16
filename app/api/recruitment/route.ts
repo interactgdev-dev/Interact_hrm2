@@ -27,8 +27,10 @@ import {
   viewerRecruitmentAccess,
 } from "@/lib/recruitment";
 import { registerWordpressCareersCron } from "@/lib/register-wordpress-careers-cron";
+import { registerVercelCareersCron } from "@/lib/register-vercel-careers-cron";
 
 registerWordpressCareersCron();
+registerVercelCareersCron();
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
