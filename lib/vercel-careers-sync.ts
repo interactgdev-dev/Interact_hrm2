@@ -244,8 +244,9 @@ export async function syncVercelCareersApplications(): Promise<{
       );
       const city = answers.city || "Lahore";
       const locationText = answers.location_text || city;
-      const currentTitle =
-        answers.current_title || app.position || null;
+      // Do NOT fall back to app.position (applied job) — that circularly
+      // makes every applicant look like a title match for the role.
+      const currentTitle = answers.current_title || null;
       const coverNote =
         answers.cover_note ||
         [

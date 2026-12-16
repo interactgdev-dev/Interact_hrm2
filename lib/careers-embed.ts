@@ -14,13 +14,14 @@ export function careersPath(path: string, embed: boolean): string {
 }
 
 /**
- * Public LinkedIn / candidate share URL (WordPress apply page).
+ * Public LinkedIn / candidate share URL (Vercel careers open positions).
  * Override with NEXT_PUBLIC_CAREERS_SHARE_URL if needed.
  */
 export function publicCareersShareUrl(): string {
   const raw = String(
     process.env.NEXT_PUBLIC_CAREERS_SHARE_URL ||
-      "https://interactglobals.com/apply-for-job/",
+      process.env.VERCEL_CAREERS_PULL_URL ||
+      "https://ig-careers-public.vercel.app/",
   ).trim();
   return raw.endsWith("/") ? raw : `${raw}/`;
 }

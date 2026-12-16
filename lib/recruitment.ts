@@ -10,6 +10,7 @@ import {
   buildMatchHighlight,
   extractAboutAndSkills,
   extractLocationEvidenceFromResume,
+  rolesConflict,
   scoreResumeAgainstJob,
 } from "@/lib/resume-match";
 
@@ -249,16 +250,31 @@ export function scoreApplicationMatch(input: {
     notes.push("Experience not provided");
   }
 
-  // Best = score ≥ job threshold + location OK.
-  // Pending = location OK + score ≥ 50 but below Best threshold (near miss for HR).
-  // Discard = location fail OR score < 50. Location miss is never Pending.
+  // Best = score ≥ threshold + location OK + experience OK + role family OK.
+  // Pending = location OK but below Best (score/exp soft miss).
+  // Discard = location fail OR score < 50 OR hard role mismatch (e.g. Developer vs BDE).
   const DISCARD_FLOOR = 50;
+  const cvRoleLine =
+    resume.title_snippet || String(input.candidateTitle || "").trim();
+  const roleMismatch = rolesConflict(String(input.jobTitle || ""), cvRoleLine);
+  if (roleMismatch) {
+    notes.push(
+      `Role mismatch — CV “${cvRoleLine.slice(0, 80)}” vs job “${String(input.jobTitle || "").slice(0, 80)}”`,
+    );
+  }
+
   let match_status: "best_match" | "pending_review" | "discarded";
   if (!locationHit) {
     match_status = "discarded";
     notes.push("Rejected — wrong location");
-  } else if (resumeOk) {
+  } else if (roleMismatch) {
+    match_status = "discarded";
+    notes.push("Rejected — CV role does not match this job");
+  } else if (resumeOk && expOk) {
     match_status = "best_match";
+  } else if (resumeOk && !expOk) {
+    match_status = "pending_review";
+    notes.push("Pending — resume OK but experience below requirement");
   } else if (resume.resume_score >= DISCARD_FLOOR) {
     match_status = "pending_review";
     notes.push(
@@ -1358,10 +1374,7 @@ export async function reparseApplicationCv(
       match.match_highlight || app.match_highlight || null,
     match_score: match.match_score,
     match_notes: match.match_notes,
-    match_status:
-      app.match_status === "best_match"
-        ? "best_match"
-        : match.match_status,
+    match_status: match.match_status,
     ...(missingApplied ? { created_at: new Date().toISOString() } : {}),
   });
 

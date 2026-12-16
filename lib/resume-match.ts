@@ -917,6 +917,59 @@ function softCoveragePercent(needles: Set<string>, hay: Set<string>): number {
   return Math.round((100 * hit) / needles.size);
 }
 
+/** True when candidate title is essentially the posted job title (apply circularity). */
+export function titlesLookSame(a: string, b: string): boolean {
+  const ta = tokenize(normalizeRoleTypos(a));
+  const tb = tokenize(normalizeRoleTypos(b));
+  if (!ta.size || !tb.size) return false;
+  let inter = 0;
+  for (const t of ta) if (tb.has(t)) inter += 1;
+  const coverage = inter / Math.min(ta.size, tb.size);
+  return coverage >= 0.6;
+}
+
+/** Coarse role family for hard mismatch (e.g. Developer vs BDE). */
+export function roleFamilies(text: string): Set<string> {
+  const t = normalizeRoleTypos(String(text || "")).toLowerCase();
+  const out = new Set<string>();
+  if (
+    /\b(developer|engineer|programmer|full\s*stack|fullstack|software|devops|frontend|backend|react|laravel)\b/.test(
+      t,
+    )
+  ) {
+    out.add("engineering");
+  }
+  if (
+    /\b(bde|bdm|business\s+development|sales|account\s+executive|medical\s+billing|rcm|lead\s+generation|cold\s+call)\b/.test(
+      t,
+    )
+  ) {
+    out.add("bd_sales");
+  }
+  if (
+    /\b(network|sysadmin|system\s+admin|infrastructure|ccna|firewall|routing)\b/.test(
+      t,
+    )
+  ) {
+    out.add("infra");
+  }
+  if (/\b(hr|human\s+resources|recruiter|talent\s+acquisition)\b/.test(t)) {
+    out.add("hr");
+  }
+  return out;
+}
+
+/** True when CV role family and job family both known and do not overlap. */
+export function rolesConflict(jobTitle: string, cvTitle: string): boolean {
+  const j = roleFamilies(jobTitle);
+  const c = roleFamilies(cvTitle);
+  if (!j.size || !c.size) return false;
+  for (const f of j) {
+    if (c.has(f)) return false;
+  }
+  return true;
+}
+
 export function scoreResumeAgainstJob(input: {
   resumeText: string;
   jobTitle: string;
@@ -956,7 +1009,12 @@ export function scoreResumeAgainstJob(input: {
     jobDescription: normalizeRoleTypos(String(input.jobDescription || "")),
     jobRequirements: normalizeRoleTypos(String(input.jobRequirements || "")),
   });
-  // Title hay = CV role line + form title (never name / section header only).
+  // If form "current title" is basically the job they applied for, ignore it —
+  // otherwise every applicant scores ~100% title match (circular).
+  const formTitleForScore = titlesLookSame(formTitle, jobTitleNorm)
+    ? ""
+    : formTitle;
+  // Title hay = CV role line + real form title (never name / section header only).
   const headerLines = source
     .split(/\n/)
     .map((l) => l.trim())
@@ -965,7 +1023,7 @@ export function scoreResumeAgainstJob(input: {
     .filter((l) => !looksLikePersonName(l) && !looksLikeSectionHeader(l))
     .join(" ");
   const resumeTitleTokens = tokenize(
-    [titleSnippet, formTitle, headerLines].join("\n"),
+    [titleSnippet, formTitleForScore, headerLines].join("\n"),
   );
   const resumeBodyTokens = tokenize(source);
   const resumeAll = new Set<string>([
@@ -988,22 +1046,12 @@ export function scoreResumeAgainstJob(input: {
     .replace(/[^a-z0-9+#.\s-]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  // Exact / close role phrase in CV or form title.
-  const closePhrases = [
-    titlePhrase,
-    "network administrator",
-    "network engineer",
-    "network specialist",
-    "it network administrator",
-    "full stack developer",
-    "software engineer",
-  ].filter((p) => p.length >= 4);
-
+  // Boost ONLY when THIS job's title (or close spelling) appears in the CV.
+  // Never hardcode unrelated roles (e.g. "full stack developer" must not
+  // boost a BDE / Medical Billing application).
   let phraseBoost = 0;
   if (titlePhrase.length >= 4 && sourceLower.includes(titlePhrase)) {
     phraseBoost = 15;
-  } else if (closePhrases.some((p) => sourceLower.includes(p))) {
-    phraseBoost = 10;
   } else if (title_score >= 80) {
     phraseBoost = 8;
   } else if (title_score >= 50) {
