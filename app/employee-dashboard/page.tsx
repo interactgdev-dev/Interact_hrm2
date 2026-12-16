@@ -21,6 +21,7 @@ import {
 import {
   aggregateDayPunches,
   classifyDayAttendance,
+  isLatePastHalfDayThreshold,
 } from "../../lib/monthly-attendance-status";
 import { normalizeAttendanceStatus } from "../../lib/attendance-status";
 import { useRouter } from "next/navigation";
@@ -157,9 +158,14 @@ function recordDateKey(record: AttendanceRow) {
   return "";
 }
 
+/** Same as Monthly Attendance: Half Day (late > 3h30m) is NOT a tardy. */
 function isTardyAttendance(row?: AttendanceRow | null): boolean {
   if (!row) return false;
-  return Boolean(row.is_late) || (row.late_minutes ?? 0) > 0;
+  const late = Number(row.late_minutes ?? 0);
+  const markedLate = Boolean(row.is_late) || late > 0;
+  if (!markedLate) return false;
+  if (isLatePastHalfDayThreshold(late)) return false;
+  return true;
 }
 
 function workHours(record: AttendanceRow): number {
@@ -747,13 +753,15 @@ export default function EmployeeDashboardPage() {
         };
       }
       const hours = workHours(record);
-      const status = record.is_late ? ("tardy" as const) : ("onTime" as const);
+      const status = isTardyAttendance(record)
+        ? ("tardy" as const)
+        : ("onTime" as const);
       return {
         label: dayLabelFromKey(key),
         dateKey: key,
         hours,
         status,
-        lateMinutes: record.late_minutes || 0,
+        lateMinutes: isTardyAttendance(record) ? record.late_minutes || 0 : 0,
         isToday,
       };
     });
@@ -766,18 +774,11 @@ export default function EmployeeDashboardPage() {
   }, [activeSession, liveTick]);
   const todayStatus = !activeSession?.clock_in
     ? "Not clocked in"
-    : activeSession.is_late
+    : isTardyAttendance(activeSession)
       ? `Late · ${activeSession.late_minutes || 0}m`
       : "On time";
 
   const monthStart = `${todayParts.year}-${String(todayParts.month).padStart(2, "0")}-01`;
-  const monthTardies = React.useMemo(() => {
-    let count = 0;
-    attendanceByDate.forEach((row, key) => {
-      if (key >= monthStart && key <= todayKey && row.is_late) count++;
-    });
-    return count;
-  }, [attendanceByDate, monthStart, todayKey]);
 
   const attendanceRecordsByDate = React.useMemo(() => {
     const map = new Map<string, AttendanceRow[]>();
@@ -790,6 +791,39 @@ export default function EmployeeDashboardPage() {
     });
     return map;
   }, [attendance]);
+
+  /** Match Monthly Attendance: only status "Tardy" — Half Day / Absent excluded. */
+  const monthTardies = React.useMemo(() => {
+    let count = 0;
+    const y = todayParts.year;
+    const m = todayParts.month;
+    for (let d = 1; d <= todayParts.day; d++) {
+      const key = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      if (key < monthStart || key > todayKey) continue;
+      const dayRecords = attendanceRecordsByDate.get(key) || [];
+      if (!dayRecords.length) continue;
+      const { clockIn, clockOut, record } = aggregateDayPunches(dayRecords);
+      if (!clockIn) continue;
+      const dayStatus = classifyDayAttendance({
+        dateKey: key,
+        clockIn,
+        clockOut,
+        shiftStart: record?.shift_start_time ?? null,
+        shiftEnd: record?.shift_end_time ?? null,
+        gender: record?.gender ?? null,
+      });
+      if (normalizeAttendanceStatus(dayStatus.statusLabel) === "Tardy") count++;
+    }
+    return count;
+  }, [
+    attendanceRecordsByDate,
+    monthStart,
+    todayKey,
+    todayParts.year,
+    todayParts.month,
+    todayParts.day,
+    liveTick,
+  ]);
 
   const monthAttendanceStats = React.useMemo(() => {
     let present = 0;
