@@ -26,6 +26,9 @@ import {
   updateJobOpening,
   viewerRecruitmentAccess,
 } from "@/lib/recruitment";
+import { registerWordpressCareersCron } from "@/lib/register-wordpress-careers-cron";
+
+registerWordpressCareersCron();
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
