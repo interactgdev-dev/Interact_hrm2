@@ -11,11 +11,10 @@ export function isFaceVerificationEnabled(): boolean {
  */
 export function getMaxMatchDistance(): number {
   const raw = process.env.FACE_MATCH_MAX_DISTANCE;
-  // 0.38: desk lighting / slight angle on Break-Clock-Prayer; look-alikes
-  // usually still land ≥0.42+ and fail gallery/uniqueness gates.
+  // Default 0.38. Prod may set 0.45 for desk lighting — honor up to 0.45.
+  // Look-alikes are still blocked by gallery-winner + rival margin gates.
   const parsed = raw ? parseFloat(raw) : 0.38;
-  // Hard upper clamp 0.42 so misconfiguration cannot loosen past a safe band.
-  return Number.isFinite(parsed) ? Math.min(0.42, Math.max(0.28, parsed)) : 0.38;
+  return Number.isFinite(parsed) ? Math.min(0.45, Math.max(0.28, parsed)) : 0.38;
 }
 
 /**
@@ -279,13 +278,14 @@ export function assertClaimedIsGalleryWinner(
 }
 
 /**
- * Hard clarity cap — clock/break.
- * Must not be stricter than getMaxMatchDistance() or genuine matches
- * pass the first gate then get rejected here and FaceVerifyModal retries forever.
+ * Clarity cap must track getMaxMatchDistance().
+ * A fixed 0.38 here used to reject after self-match already passed at 0.40–0.45,
+ * causing endless "Hold still" retries on production desks.
  */
-const ABSOLUTE_BEST_CAP = 0.38;
-/** Idle presence cap — desk lighting / angle need a little more room. */
-const ABSOLUTE_BEST_CAP_PRESENCE = 0.44;
+function absoluteBestCap(mode: UniqueIdentityMode): number {
+  const max = getMaxMatchDistance();
+  return mode === "presence" ? Math.min(0.5, max + 0.05) : max;
+}
 
 /**
  * Average of L2-normalized enrollment vectors. Look-alikes may luck one photo
@@ -340,8 +340,7 @@ export function assertUniqueIdentity(
 ): { ok: true } | { ok: false; reason: string; employeeId?: string } {
   const rivalMargin =
     mode === "presence" ? RIVAL_SAFETY_MARGIN_PRESENCE : RIVAL_SAFETY_MARGIN;
-  const absoluteCap =
-    mode === "presence" ? ABSOLUTE_BEST_CAP_PRESENCE : ABSOLUTE_BEST_CAP;
+  const absoluteCap = absoluteBestCap(mode);
   const centroidSlack = mode === "presence" ? 0.06 : 0.04;
 
   const centroid = enrollmentCentroid(selfDescriptors);
