@@ -2,9 +2,9 @@
   WordPress: https://interactglobals.com/apply-for-job/
   Elementor → HTML widget
 
-  Public embed host (Cloudflare Tunnel → 10.98 careers only):
-    https://careers.interactglobals.com
-  Do NOT use hrm.ig.com here — that name is office LAN DNS only (phones fail).
+  Public careers (Vercel custom domain — Open positions):
+    https://careers.interactglobals.com/
+    https://careers.interactglobals.com/apply/full-stack-developer
 
   LinkedIn DIRECT FORM:
     https://interactglobals.com/apply-for-job/?role=full-stack-developer
@@ -60,7 +60,7 @@
     id="ig-hrm-careers-frame"
     class="ig-hrm-careers-frame"
     title="Interact Global — Careers apply"
-    src="https://careers.interactglobals.com/careers?embed=1"
+    src="https://careers.interactglobals.com/"
     loading="eager"
     referrerpolicy="strict-origin-when-cross-origin"
     allow="fullscreen"
@@ -70,13 +70,13 @@
 
 <script>
   (function () {
-    // Public Cloudflare Tunnel host (not office-only hrm.ig.com)
-    var ALLOWED_HRM_ORIGINS = ["https://careers.interactglobals.com"];
+    var CAREERS_BASE = "https://careers.interactglobals.com";
+    var ALLOWED_ORIGINS = [CAREERS_BASE];
 
     function isAllowedOrigin(origin) {
       origin = String(origin || "").replace(/\/$/, "");
-      for (var i = 0; i < ALLOWED_HRM_ORIGINS.length; i++) {
-        if (origin === ALLOWED_HRM_ORIGINS[i]) return true;
+      for (var i = 0; i < ALLOWED_ORIGINS.length; i++) {
+        if (origin === ALLOWED_ORIGINS[i]) return true;
       }
       return false;
     }
@@ -88,7 +88,6 @@
       return s;
     }
 
-    var HRM_EMBED_BASE = ALLOWED_HRM_ORIGINS[0];
     var frame = document.getElementById("ig-hrm-careers-frame");
     if (!frame) return;
 
@@ -97,16 +96,13 @@
         new URLSearchParams(window.location.search).get("role") || ""
       );
       var src = role
-        ? HRM_EMBED_BASE +
-          "/careers/apply/" +
-          encodeURIComponent(role) +
-          "?embed=1"
-        : HRM_EMBED_BASE + "/careers?embed=1";
+        ? CAREERS_BASE + "/apply/" + encodeURIComponent(role)
+        : CAREERS_BASE + "/";
 
       if (!isAllowedOrigin(new URL(src).origin)) return;
       if (frame.getAttribute("src") !== src) frame.src = src;
     } catch (e) {
-      frame.src = HRM_EMBED_BASE + "/careers?embed=1";
+      frame.src = CAREERS_BASE + "/";
     }
 
     window.addEventListener("message", function (ev) {

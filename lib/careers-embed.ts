@@ -14,25 +14,23 @@ export function careersPath(path: string, embed: boolean): string {
 }
 
 /**
- * Public LinkedIn / candidate share URL (Vercel careers open positions).
+ * Public LinkedIn / candidate share URL (Vercel careers — custom domain).
  * Override with NEXT_PUBLIC_CAREERS_SHARE_URL if needed.
  */
 export function publicCareersShareUrl(): string {
   const raw = String(
     process.env.NEXT_PUBLIC_CAREERS_SHARE_URL ||
-      process.env.VERCEL_CAREERS_PULL_URL ||
-      "https://ig-careers-public.vercel.app/",
+      "https://careers.interactglobals.com/",
   ).trim();
   return raw.endsWith("/") ? raw : `${raw}/`;
 }
 
-/** Share link for one role — WP page + ?role=slug (iframe can deep-link). */
+/** Share link for one role — /apply/{slug} on the public careers site. */
 export function publicJobApplyShareUrl(slug: string): string {
   const hub = publicCareersShareUrl();
   const s = String(slug || "").trim();
   if (!s) return hub;
-  const join = hub.includes("?") ? "&" : "?";
-  return `${hub}${join}role=${encodeURIComponent(s)}`;
+  return `${hub}apply/${encodeURIComponent(s)}`;
 }
 
 /** Paint iframe chrome white (avoids leftover cyan/gray under short content). */
