@@ -44,6 +44,8 @@ function formatDateTimeLocal(dateTimeString: string | null): string {
   return getDateTimeLocalInTimeZone(dateTimeString, SERVER_TIMEZONE);
 }
 
+type ManageBreakType = "break" | "prayer" | "refreshment" | "meeting";
+
 interface BreakRecord {
   id?: number;
   employee_id: string;
@@ -51,11 +53,54 @@ interface BreakRecord {
   pseudonym?: string;
   department_name?: string;
   date: string;
-  break_type: 'break' | 'prayer';
+  break_type: ManageBreakType;
   break_start: string | null;
   break_end: string | null;
   break_duration: number | null;
   isEditing?: boolean;
+}
+
+function manageBreakLabel(type: ManageBreakType, long = false): string {
+  if (type === "prayer") return long ? "Prayer Break" : "Prayer";
+  if (type === "refreshment") return long ? "Rest Room Break" : "Rest Room";
+  if (type === "meeting") return long ? "Meeting Break" : "Meeting";
+  return long ? "Regular Break" : "Break";
+}
+
+function manageBreakEndpoint(type: ManageBreakType): string {
+  if (type === "prayer") return "/api/prayer_breaks";
+  if (type === "refreshment") return "/api/refreshment_breaks";
+  if (type === "meeting") return "/api/meeting_breaks";
+  return "/api/breaks";
+}
+
+function manageBreakBadgeClass(type: ManageBreakType): string {
+  if (type === "prayer") return styles.mgmtBreakTypePrayer;
+  if (type === "refreshment") return styles.mgmtBreakTypeRefreshment;
+  if (type === "meeting") return styles.mgmtBreakTypeMeeting;
+  return styles.mgmtBreakTypeRegular;
+}
+
+function mapSessionRows(
+  rows: any[],
+  breakType: "refreshment" | "meeting",
+  startField: string,
+  endField: string,
+  durationField: string,
+): BreakRecord[] {
+  return (rows || []).map((row: any) => ({
+    id: row.id,
+    employee_id: String(row.employee_id),
+    employee_name: row.employee_name || "",
+    pseudonym: row.pseudonym || "-",
+    department_name: row.department_name || "-",
+    date: formatDateOnly(row.date || row[startField]),
+    break_type: breakType,
+    break_start: row[startField] || null,
+    break_end: row[endField] || null,
+    break_duration: row[durationField] != null ? Number(row[durationField]) : null,
+    isEditing: false,
+  }));
 }
 
 export default function ManageBreaksPage() {
@@ -117,13 +162,17 @@ export default function ManageBreaksPage() {
       });
       const qs = `?${params.toString()}`;
 
-      const [breaksRes, prayerBreaksRes] = await Promise.all([
+      const [breaksRes, prayerBreaksRes, refreshmentRes, meetingRes] = await Promise.all([
         fetch(`/api/breaks${qs}`, { cache: "no-store" }),
         fetch(`/api/prayer_breaks${qs}`, { cache: "no-store" }),
+        fetch(`/api/refreshment_breaks${qs}`, { cache: "no-store" }),
+        fetch(`/api/meeting_breaks${qs}`, { cache: "no-store" }),
       ]);
-      const [breaksData, prayerBreaksData] = await Promise.all([
+      const [breaksData, prayerBreaksData, refreshmentData, meetingData] = await Promise.all([
         breaksRes.json(),
         prayerBreaksRes.json(),
+        refreshmentRes.json(),
+        meetingRes.json(),
       ]);
 
       let regularBreaks: BreakRecord[] = [];
@@ -160,7 +209,31 @@ export default function ManageBreaksPage() {
         }));
       }
 
-      const combined = [...regularBreaks, ...prayerBreaks].sort((a, b) => {
+      const refreshmentBreaks = refreshmentData.success
+        ? mapSessionRows(
+            refreshmentData.refreshment_breaks,
+            "refreshment",
+            "refreshment_break_start",
+            "refreshment_break_end",
+            "refreshment_break_duration",
+          )
+        : [];
+      const meetingBreaks = meetingData.success
+        ? mapSessionRows(
+            meetingData.meeting_breaks,
+            "meeting",
+            "meeting_break_start",
+            "meeting_break_end",
+            "meeting_break_duration",
+          )
+        : [];
+
+      const combined = [
+        ...regularBreaks,
+        ...prayerBreaks,
+        ...refreshmentBreaks,
+        ...meetingBreaks,
+      ].sort((a, b) => {
         const aTime = new Date(a.break_start || a.date).getTime();
         const bTime = new Date(b.break_start || b.date).getTime();
         return bTime - aTime;
@@ -216,38 +289,67 @@ export default function ManageBreaksPage() {
     return rows;
   }, [allBreaks, employees, deferredSearchName, selectedDepartment, selectedBreakType]);
 
-  // Toggle edit mode
-  const toggleEdit = (id: number) => {
-    setAllBreaks(prev =>
-      prev.map(b => (b.id === id ? { ...b, isEditing: !b.isEditing } : b))
+  // Toggle edit mode (id alone can collide across break tables)
+  const toggleEdit = (breakType: ManageBreakType, id: number) => {
+    setAllBreaks((prev) =>
+      prev.map((b) =>
+        b.id === id && b.break_type === breakType ? { ...b, isEditing: !b.isEditing } : b
+      )
     );
   };
 
   // Update field value
-  const updateField = (id: number, field: keyof BreakRecord, value: any) => {
-    setAllBreaks(prev =>
-      prev.map(b => (b.id === id ? { ...b, [field]: value } : b))
+  const updateField = (
+    breakType: ManageBreakType,
+    id: number,
+    field: keyof BreakRecord,
+    value: any
+  ) => {
+    setAllBreaks((prev) =>
+      prev.map((b) =>
+        b.id === id && b.break_type === breakType ? { ...b, [field]: value } : b
+      )
     );
+  };
+
+  const buildMutationBody = (
+    type: ManageBreakType,
+    base: Record<string, unknown>,
+    start: string | null | undefined,
+    end: string | null | undefined
+  ) => {
+    const bodyData: Record<string, unknown> = { ...base };
+    if (type === "break") {
+      bodyData.break_start = start;
+      bodyData.break_end = end;
+    } else if (type === "prayer") {
+      bodyData.prayer_break_start = start;
+      bodyData.prayer_break_end = end;
+    } else if (type === "refreshment") {
+      bodyData.refreshment_break_start = start;
+      bodyData.refreshment_break_end = end;
+    } else {
+      bodyData.meeting_break_start = start;
+      bodyData.meeting_break_end = end;
+    }
+    return bodyData;
   };
 
   // Save break record
   const saveRecord = async (record: BreakRecord) => {
     try {
-      const endpoint = record.break_type === 'break' ? "/api/breaks" : "/api/prayer_breaks";
-      const bodyData: any = {
-        id: record.id,
-        employee_id: record.employee_id,
-        employee_name: record.employee_name,
-        date: record.date
-      };
-
-      if (record.break_type === 'break') {
-        bodyData.break_start = record.break_start;
-        bodyData.break_end = record.break_end;
-      } else {
-        bodyData.prayer_break_start = record.break_start;
-        bodyData.prayer_break_end = record.break_end;
-      }
+      const endpoint = manageBreakEndpoint(record.break_type);
+      const bodyData = buildMutationBody(
+        record.break_type,
+        {
+          id: record.id,
+          employee_id: record.employee_id,
+          employee_name: record.employee_name,
+          date: record.date,
+        },
+        record.break_start,
+        record.break_end
+      );
 
       const response = await fetch(endpoint, {
         method: "PUT",
@@ -258,8 +360,8 @@ export default function ManageBreaksPage() {
       const data = await response.json();
       
       if (data.success) {
-        toastSuccess(`${record.break_type === 'break' ? 'Break' : 'Prayer Break'} updated successfully!`);
-        toggleEdit(record.id!);
+        toastSuccess(`${manageBreakLabel(record.break_type, true)} updated successfully!`);
+        toggleEdit(record.break_type, record.id!);
         fetchBreaks(); // Refresh to get latest data
       } else {
         toastError("Error updating break: " + data.error);
@@ -276,28 +378,29 @@ export default function ManageBreaksPage() {
       toastInfo("Please select employee and date");
       return;
     }
+    if (!newRecord.break_type) {
+      toastInfo("Please select break type");
+      return;
+    }
 
     try {
       const employee = employees.find(e => e.id === Number(newRecord.employee_id));
       const employeeName = employee ? 
         `${employee.first_name} ${employee.last_name}`.trim() 
         : "";
-      
-      const endpoint = newRecord.break_type === 'break' ? "/api/breaks" : "/api/prayer_breaks";
-      const bodyData: any = {
-        employee_id: newRecord.employee_id,
-        employee_name: employeeName,
-        date: newRecord.date,
-        trust_client_time: true,
-      };
-
-      if (newRecord.break_type === 'break') {
-        bodyData.break_start = newRecord.break_start;
-        bodyData.break_end = newRecord.break_end;
-      } else {
-        bodyData.prayer_break_start = newRecord.break_start;
-        bodyData.prayer_break_end = newRecord.break_end;
-      }
+      const breakType = newRecord.break_type as ManageBreakType;
+      const endpoint = manageBreakEndpoint(breakType);
+      const bodyData = buildMutationBody(
+        breakType,
+        {
+          employee_id: newRecord.employee_id,
+          employee_name: employeeName,
+          date: newRecord.date,
+          trust_client_time: true,
+        },
+        newRecord.break_start,
+        newRecord.break_end
+      );
       
       const response = await fetch(endpoint, {
         method: "POST",
@@ -308,7 +411,7 @@ export default function ManageBreaksPage() {
       const data = await response.json();
       
       if (data.success) {
-        toastSuccess(`${newRecord.break_type === 'break' ? 'Break' : 'Prayer Break'} added successfully!`);
+        toastSuccess(`${manageBreakLabel(breakType, true)} added successfully!`);
         setShowAddForm(false);
         setNewRecord({
           employee_id: "",
@@ -329,10 +432,10 @@ export default function ManageBreaksPage() {
 
   // Delete break record
   const deleteRecord = async (record: BreakRecord) => {
-    if (!confirm(`Are you sure you want to delete this ${record.break_type === 'break' ? 'break' : 'prayer break'} record?`)) return;
+    if (!confirm(`Are you sure you want to delete this ${manageBreakLabel(record.break_type, true).toLowerCase()} record?`)) return;
 
     try {
-      const endpoint = record.break_type === 'break' ? "/api/breaks" : "/api/prayer_breaks";
+      const endpoint = manageBreakEndpoint(record.break_type);
       const response = await fetch(endpoint, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
@@ -342,7 +445,7 @@ export default function ManageBreaksPage() {
       const data = await response.json();
       
       if (data.success) {
-        toastSuccess(`${record.break_type === 'break' ? 'Break' : 'Prayer Break'} deleted successfully!`);
+        toastSuccess(`${manageBreakLabel(record.break_type, true)} deleted successfully!`);
         fetchBreaks();
       } else {
         toastError("Error deleting break: " + data.error);
@@ -371,7 +474,7 @@ export default function ManageBreaksPage() {
         "Full Name": b.employee_name,
         "P.Name": b.pseudonym || '-',
         "Department": b.department_name || '-',
-        "Type": b.break_type === 'break' ? 'Break' : 'Prayer Break',
+        "Type": manageBreakLabel(b.break_type, true),
         "Date": b.date ? new Date(b.date).toLocaleDateString() : "",
         "Start Time": b.break_start ? new Date(b.break_start).toLocaleString() : "",
         "End Time": b.break_end ? new Date(b.break_end).toLocaleString() : "",
@@ -437,7 +540,7 @@ export default function ManageBreaksPage() {
                     onChange={(e) =>
                       setNewRecord({
                         ...newRecord,
-                        break_type: e.target.value as "break" | "prayer",
+                        break_type: e.target.value as ManageBreakType,
                       })
                     }
                     className={leaveStyles.toolbarSelect}
@@ -445,6 +548,8 @@ export default function ManageBreaksPage() {
                   >
                     <option value="break">Regular Break</option>
                     <option value="prayer">Prayer Break</option>
+                    <option value="refreshment">Rest Room Break</option>
+                    <option value="meeting">Meeting Break</option>
                   </select>
                 </div>
                 <div>
@@ -552,6 +657,8 @@ export default function ManageBreaksPage() {
               <option value="">All Break Types</option>
               <option value="break">Regular Break</option>
               <option value="prayer">Prayer Break</option>
+              <option value="refreshment">Rest Room Break</option>
+              <option value="meeting">Meeting Break</option>
             </select>
             <input
               type="date"
@@ -617,7 +724,7 @@ export default function ManageBreaksPage() {
                                 type="text"
                                 value={b.employee_name}
                                 onChange={(e) =>
-                                  updateField(b.id!, "employee_name", e.target.value)
+                                  updateField(b.break_type, b.id!, "employee_name", e.target.value)
                                 }
                                 className={styles.mgmtAttCellInput}
                               />
@@ -634,13 +741,9 @@ export default function ManageBreaksPage() {
                           <td title={b.department_name || ""}>{b.department_name || "—"}</td>
                           <td>
                             <span
-                              className={`${styles.mgmtBreakTypeBadge} ${
-                                b.break_type === "break"
-                                  ? styles.mgmtBreakTypeRegular
-                                  : styles.mgmtBreakTypePrayer
-                              }`}
+                              className={`${styles.mgmtBreakTypeBadge} ${manageBreakBadgeClass(b.break_type)}`}
                             >
-                              {b.break_type === "break" ? "Break" : "Prayer"}
+                              {manageBreakLabel(b.break_type)}
                             </span>
                           </td>
                           <td>
@@ -650,7 +753,9 @@ export default function ManageBreaksPage() {
                                 value={
                                   b.date ? new Date(b.date).toISOString().split("T")[0] : ""
                                 }
-                                onChange={(e) => updateField(b.id!, "date", e.target.value)}
+                                onChange={(e) =>
+                                  updateField(b.break_type, b.id!, "date", e.target.value)
+                                }
                                 className={styles.mgmtAttCellInput}
                               />
                             ) : b.date ? (
@@ -666,6 +771,7 @@ export default function ManageBreaksPage() {
                                 value={formatDateTimeLocal(b.break_start)}
                                 onChange={(e) =>
                                   updateField(
+                                    b.break_type,
                                     b.id!,
                                     "break_start",
                                     e.target.value
@@ -688,6 +794,7 @@ export default function ManageBreaksPage() {
                                 value={formatDateTimeLocal(b.break_end)}
                                 onChange={(e) =>
                                   updateField(
+                                    b.break_type,
                                     b.id!,
                                     "break_end",
                                     e.target.value
@@ -730,7 +837,7 @@ export default function ManageBreaksPage() {
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => toggleEdit(b.id!)}
+                                    onClick={() => toggleEdit(b.break_type, b.id!)}
                                     className={`${styles.mgmtAttBtn} ${styles.mgmtAttBtnCancel}`}
                                     title="Cancel"
                                     aria-label="Cancel"
@@ -742,7 +849,7 @@ export default function ManageBreaksPage() {
                                 <>
                                   <button
                                     type="button"
-                                    onClick={() => toggleEdit(b.id!)}
+                                    onClick={() => toggleEdit(b.break_type, b.id!)}
                                     className={`${styles.mgmtAttBtn} ${styles.mgmtAttBtnEdit}`}
                                     title="Edit"
                                     aria-label="Edit"

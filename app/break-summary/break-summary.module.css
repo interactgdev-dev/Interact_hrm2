@@ -866,6 +866,16 @@
   color: #7e22ce;
 }
 
+.mgmtBreakTypeRefreshment {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.mgmtBreakTypeMeeting {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
 /* Tungsten IN/OUT — Leaves / Manage Breaks style */
 .mgmtAttGhostBtn {
   appearance: none;
