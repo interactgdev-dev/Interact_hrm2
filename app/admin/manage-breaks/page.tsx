@@ -287,7 +287,8 @@ export default function ManageBreaksPage() {
       const bodyData: any = {
         employee_id: newRecord.employee_id,
         employee_name: employeeName,
-        date: newRecord.date
+        date: newRecord.date,
+        trust_client_time: true,
       };
 
       if (newRecord.break_type === 'break') {

@@ -31,11 +31,12 @@ function getPartsFormatter(timeZone: string) {
 function getTimeFormatter(timeZone: string) {
   let formatter = timeFormatterByTz.get(timeZone);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
+    formatter = new Intl.DateTimeFormat("en-PK", {
       timeZone,
-      hour: "2-digit",
+      hour: "numeric",
       minute: "2-digit",
       second: "2-digit",
+      hour12: true,
     });
     timeFormatterByTz.set(timeZone, formatter);
   }

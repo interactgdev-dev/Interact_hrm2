@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { enforceBiometricOrRespond } from "@/lib/require-biometric";
 import { pool } from "@/lib/db";
 import { getDateStringInTimeZone, SERVER_TIMEZONE } from "@/lib/timezone";
+import {
+  serverEventDateKey,
+  serverEventDbUtc,
+  serverEventInstant,
+  serverEventIso,
+} from "@/lib/server-event-time";
 import { getActiveShiftAssignment } from "@/lib/get-active-shift";
 import { ensureLegacyEmployeeRow } from "@/lib/ensure-legacy-employee-row";
 import type { SessionBreakConfig } from "@/lib/session-break-config";
@@ -118,16 +124,34 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
         employee_name,
         date,
         biometric_token,
+        trust_client_time,
         [startCol]: breakStart,
         [endCol]: breakEnd,
       } = data || {};
       if (!employee_id) {
         return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
       }
-      const eventTimestamp = breakStart ?? breakEnd ?? date;
-      const formattedDate = eventTimestamp
-        ? getDateStringInTimeZone(eventTimestamp, SERVER_TIMEZONE)
-        : "";
+
+      const useClientTime = trust_client_time === true;
+      const eventAt = useClientTime
+        ? new Date(
+            typeof (breakStart ?? breakEnd) === "string" || typeof (breakStart ?? breakEnd) === "number"
+              ? (breakStart ?? breakEnd)
+              : date ?? Date.now(),
+          )
+        : serverEventInstant();
+      if (Number.isNaN(eventAt.getTime())) {
+        return NextResponse.json({ success: false, error: "Invalid timestamp" }, { status: 400 });
+      }
+      const eventIso = useClientTime ? eventAt.toISOString() : serverEventIso(eventAt);
+      const eventDb = useClientTime
+        ? eventIso.slice(0, 19).replace("T", " ")
+        : serverEventDbUtc(eventAt);
+      const formattedDate = useClientTime
+        ? date
+          ? String(date).slice(0, 10)
+          : getDateStringInTimeZone(eventAt, SERVER_TIMEZONE)
+        : serverEventDateKey(eventAt);
       if (!formattedDate) {
         return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
       }
@@ -153,7 +177,7 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
           );
         }
 
-        const shiftAssignmentId = await getActiveShiftAssignment(employee_id, breakStart);
+        const shiftAssignmentId = await getActiveShiftAssignment(employee_id, eventIso);
         const [ongoingRows] = await conn.execute(
           `SELECT id FROM ${table} WHERE employee_id = ? AND ${endCol} IS NULL ORDER BY ${startCol} DESC LIMIT 1`,
           [canonicalEmployeeId]
@@ -171,7 +195,7 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
             employee_name || "",
             shiftAssignmentId,
             formattedDate,
-            new Date(breakStart).toISOString().slice(0, 19).replace("T", " "),
+            eventDb,
           ]
         );
       } else if (breakEnd) {
@@ -195,12 +219,12 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
           );
         }
         const startTime = new Date(latest[startCol] + "Z").getTime();
-        const endTime = new Date(breakEnd).getTime();
+        const endTime = eventAt.getTime();
         const durationInSeconds = (endTime - startTime) / 1000;
         await conn.execute(
           `UPDATE ${table} SET ${endCol} = ?, ${durationCol} = ? WHERE id = ?`,
           [
-            new Date(breakEnd).toISOString().slice(0, 19).replace("T", " "),
+            eventDb,
             durationInSeconds,
             latest.id,
           ]
@@ -219,7 +243,12 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
         method: "POST",
         url: config.apiPath,
       });
-      return NextResponse.json({ success: true });
+      return NextResponse.json({
+        success: true,
+        date: formattedDate,
+        ...(breakStart ? { [startCol]: eventIso } : { [endCol]: eventIso }),
+        timezone: SERVER_TIMEZONE,
+      });
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : String(error);
       console.error(`POST ${table} error:`, error);

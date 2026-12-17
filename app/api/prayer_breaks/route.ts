@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { enforceBiometricOrRespond } from "@/lib/require-biometric";
 import { getDbDriver, pool } from "../../../lib/db";
 import { getDateStringInTimeZone, SERVER_TIMEZONE } from "../../../lib/timezone";
+import {
+  serverEventDateKey,
+  serverEventDbUtc,
+  serverEventInstant,
+  serverEventIso,
+} from "../../../lib/server-event-time";
 import { getActiveShiftAssignment } from "../../../lib/get-active-shift";
 import { ensureLegacyEmployeeRow } from "@/lib/ensure-legacy-employee-row";
 import { resolveEmployeeDbId } from "@/lib/resolve-employee-id";
@@ -136,14 +142,33 @@ export async function POST(req: NextRequest) {
       prayer_break_start,
       prayer_break_end,
       biometric_token,
+      trust_client_time,
     } = data || {};
     if (!employee_id) {
       return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
     }
-    const eventTimestamp = prayer_break_start ?? prayer_break_end ?? date;
-    const formattedDate = eventTimestamp
-      ? getDateStringInTimeZone(eventTimestamp, SERVER_TIMEZONE)
-      : "";
+
+    const useClientTime = trust_client_time === true;
+    const eventAt = useClientTime
+      ? new Date(
+          typeof (prayer_break_start ?? prayer_break_end) === "string" ||
+            typeof (prayer_break_start ?? prayer_break_end) === "number"
+            ? (prayer_break_start ?? prayer_break_end)
+            : date ?? Date.now(),
+        )
+      : serverEventInstant();
+    if (Number.isNaN(eventAt.getTime())) {
+      return NextResponse.json({ success: false, error: "Invalid timestamp" }, { status: 400 });
+    }
+    const eventIso = useClientTime ? eventAt.toISOString() : serverEventIso(eventAt);
+    const eventDb = useClientTime
+      ? eventIso.slice(0, 19).replace("T", " ")
+      : serverEventDbUtc(eventAt);
+    const formattedDate = useClientTime
+      ? date
+        ? String(date).slice(0, 10)
+        : getDateStringInTimeZone(eventAt, SERVER_TIMEZONE)
+      : serverEventDateKey(eventAt);
 
     if (!formattedDate) {
       return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
@@ -166,7 +191,7 @@ export async function POST(req: NextRequest) {
           employeeId: canonicalEmployeeId,
           employeeName: employee_name,
           date: formattedDate,
-          prayerBreakStart: prayer_break_start,
+          prayerBreakStart: eventIso,
         });
         if (!result.ok) {
           return NextResponse.json({ success: false, error: result.error }, { status: 400 });
@@ -180,7 +205,12 @@ export async function POST(req: NextRequest) {
           method: "POST",
           url: "/api/prayer_breaks",
         });
-        return NextResponse.json({ success: true });
+        return NextResponse.json({
+          success: true,
+          date: formattedDate,
+          prayer_break_start: eventIso,
+          timezone: SERVER_TIMEZONE,
+        });
       }
 
       if (prayer_break_end) {
@@ -194,7 +224,7 @@ export async function POST(req: NextRequest) {
 
         const result = await mongoEndPrayerBreak({
           employeeId: canonicalEmployeeId,
-          prayerBreakEnd: prayer_break_end,
+          prayerBreakEnd: eventIso,
         });
         if (!result.ok) {
           return NextResponse.json({ success: false, error: result.error }, { status: 400 });
@@ -208,7 +238,12 @@ export async function POST(req: NextRequest) {
           method: "POST",
           url: "/api/prayer_breaks",
         });
-        return NextResponse.json({ success: true });
+        return NextResponse.json({
+          success: true,
+          date: formattedDate,
+          prayer_break_end: eventIso,
+          timezone: SERVER_TIMEZONE,
+        });
       }
 
       return NextResponse.json({ success: false, error: "Invalid prayer break action." }, { status: 400 });
@@ -241,7 +276,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Get active shift assignment for this employee at prayer break start time
-      const shiftAssignmentId = await getActiveShiftAssignment(employee_id, prayer_break_start);
+      const shiftAssignmentId = await getActiveShiftAssignment(employee_id, eventIso);
       
       // Prevent duplicate starts regardless of shift assignment.
       // This also protects when shift_assignment_id is NULL.
@@ -257,7 +292,7 @@ export async function POST(req: NextRequest) {
       }
       await conn.execute(
         "INSERT INTO prayer_breaks (employee_id, employee_name, shift_assignment_id, date, prayer_break_start, prayer_break_end, prayer_break_duration) VALUES (?, ?, ?, ?, ?, NULL, NULL)",
-        [canonicalEmployeeId, employee_name || "", shiftAssignmentId, formattedDate, new Date(prayer_break_start).toISOString().slice(0, 19).replace('T', ' ')]
+        [canonicalEmployeeId, employee_name || "", shiftAssignmentId, formattedDate, eventDb]
       );
     } else if (prayer_break_end) {
       const bioBlock = await enforceBiometricOrRespond(
@@ -278,11 +313,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: "No ongoing prayer break found for this employee." }, { status: 400 });
       }
       const prayerBreakStartTime = new Date(latestPrayerBreak.prayer_break_start + 'Z').getTime();
-      const prayerBreakEndTime = new Date(prayer_break_end).getTime();
+      const prayerBreakEndTime = eventAt.getTime();
       const prayerBreakDurationInSeconds = (prayerBreakEndTime - prayerBreakStartTime) / 1000;
       await conn.execute(
         "UPDATE prayer_breaks SET prayer_break_end = ?, prayer_break_duration = ? WHERE id = ?",
-        [new Date(prayer_break_end).toISOString().slice(0, 19).replace('T', ' '), prayerBreakDurationInSeconds, latestPrayerBreak.id]
+        [eventDb, prayerBreakDurationInSeconds, latestPrayerBreak.id]
       );
     } else {
       return NextResponse.json({ success: false, error: "Invalid prayer break action." }, { status: 400 });
@@ -296,7 +331,14 @@ export async function POST(req: NextRequest) {
       method: "POST",
       url: "/api/prayer_breaks",
     });
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      date: formattedDate,
+      ...(prayer_break_start
+        ? { prayer_break_start: eventIso }
+        : { prayer_break_end: eventIso }),
+      timezone: SERVER_TIMEZONE,
+    });
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : String(error);
     console.error('POST prayer_breaks error:', error);

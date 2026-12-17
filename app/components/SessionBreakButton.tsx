@@ -63,7 +63,6 @@ export function SessionBreakButton({
 
   const handleStart = async (biometricToken: string | null = null) => {
     if (!employeeId || actionPending) return;
-    const startTime = new Date();
     try {
       setActionPending(true);
       const res = await fetch(config.apiPath, {
@@ -72,15 +71,16 @@ export function SessionBreakButton({
         body: JSON.stringify({
           employee_id: employeeId,
           employee_name: employeeName,
-          date: startTime.toISOString(),
-          [startField]: startTime.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          [startField]: true,
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
       });
       const data = await res.json();
       if (data.success) {
+        const serverStart = data[startField] ? new Date(data[startField]) : new Date();
         setIsOn(true);
-        setBreakStart(startTime);
+        setBreakStart(serverStart);
         notifyDataChanged();
         onBreakStateChanged();
         toastSuccess(`${config.label} started.`, config.label);
@@ -103,7 +103,6 @@ export function SessionBreakButton({
 
   const handleEnd = async (biometricToken: string | null = null) => {
     if (!employeeId || actionPending) return;
-    const endTime = breakEndAtRef.current ?? new Date();
     try {
       setActionPending(true);
       const res = await fetch(config.apiPath, {
@@ -111,8 +110,8 @@ export function SessionBreakButton({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           employee_id: employeeId,
-          date: endTime.toISOString(),
-          [endField]: endTime.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          [endField]: true,
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
       });

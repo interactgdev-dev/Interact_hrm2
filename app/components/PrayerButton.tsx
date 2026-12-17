@@ -86,7 +86,6 @@ export function PrayerButton({
 
   const handlePrayerStart = async (biometricToken: string | null = null) => {
     if (!employeeId || prayerActionPending) return;
-    const startTime = new Date();
     try {
       setPrayerActionPending(true);
       const res = await fetch("/api/prayer_breaks", {
@@ -95,20 +94,23 @@ export function PrayerButton({
         body: JSON.stringify({
           employee_id: employeeId,
           employee_name: employeeName,
-          date: startTime.toISOString(),
-          prayer_break_start: startTime.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          prayer_break_start: true,
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
       });
       const data = await res.json();
       if (data.success) {
+        const serverStart = data.prayer_break_start
+          ? new Date(data.prayer_break_start)
+          : new Date();
         setIsPrayerOn(true);
-        setPrayerStart(startTime);
+        setPrayerStart(serverStart);
         notifyPrayerDataChanged();
         await Promise.resolve(onPrayerStateChanged());
         // Keep started UI even if sync briefly misses the new row
         setIsPrayerOn(true);
-        setPrayerStart(startTime);
+        setPrayerStart(serverStart);
         toastSuccess("Prayer break started.", "Prayer break");
       } else if (
         res.status === 403 &&
@@ -129,7 +131,6 @@ export function PrayerButton({
 
   const handlePrayerEnd = async (biometricToken: string | null = null) => {
     if (!employeeId || prayerActionPending) return;
-    const endTime = prayerEndAtRef.current ?? new Date();
     try {
       setPrayerActionPending(true);
       const res = await fetch("/api/prayer_breaks", {
@@ -137,8 +138,8 @@ export function PrayerButton({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           employee_id: employeeId,
-          date: endTime.toISOString(),
-          prayer_break_end: endTime.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          prayer_break_end: true,
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
       });

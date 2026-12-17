@@ -499,7 +499,6 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
       employeeName?.trim() ||
       (typeof window !== "undefined" ? localStorage.getItem("employeeName") : null)?.trim() ||
       "Employee";
-    const now = new Date();
     try {
       setClockActionPending(true);
       const res = await fetch("/api/attendance", {
@@ -508,8 +507,8 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
         body: JSON.stringify({
           employee_id: id,
           employee_name: name,
-          date: getDateStringInTimeZone(now),
-          clock_in: now.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          clock_in: true,
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
       });
@@ -584,7 +583,6 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
     options?: { autoClockOut?: boolean }
   ) => {
     if (clockActionPending) return;
-    const now = new Date();
     const useAutoClockOut = Boolean(options?.autoClockOut || graceExpiredForClockOutRef.current);
     try {
       setClockActionPending(true);
@@ -593,8 +591,8 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           employee_id: employeeId,
-          date: getDateStringInTimeZone(now),
-          clock_out: now.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          clock_out: true,
           ...(useAutoClockOut ? { auto_clock_out: true } : {}),
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
@@ -662,7 +660,6 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
       toastInfo("Please clock in first.", "Clock in required");
       return;
     }
-    const startTime = new Date();
     try {
       setBreakActionPending(true);
       const res = await fetch("/api/breaks", {
@@ -671,8 +668,8 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
         body: JSON.stringify({
           employee_id: employeeId,
           employee_name: employeeName,
-          date: startTime.toISOString(),
-          break_start: startTime.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          break_start: true,
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
       });
@@ -682,7 +679,9 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
         clearBreakSyncInterval(employeeId);
         setIsOnBreak(true);
         setBreakTimer(0);
-        breakStartMsRef.current = startTime.getTime();
+        breakStartMsRef.current = data.break_start
+          ? new Date(data.break_start).getTime()
+          : Date.now();
         setLoadingBreak(false);
         await forceSyncBreakState(
           employeeId,
@@ -712,7 +711,6 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
       toastInfo("No ongoing break found.", "Break");
       return;
     }
-    const endTime = breakEndAtRef.current ?? new Date();
     try {
       setBreakActionPending(true);
       const res = await fetch("/api/breaks", {
@@ -720,8 +718,8 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           employee_id: employeeId,
-          date: endTime.toISOString(),
-          break_end: endTime.toISOString(),
+          // Server stamps Asia/Karachi time — do not send PC clock.
+          break_end: true,
           ...(biometricToken ? { biometric_token: biometricToken } : {}),
         }),
       });

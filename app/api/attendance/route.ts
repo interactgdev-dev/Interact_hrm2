@@ -11,6 +11,12 @@ import {
   getDateStringInTimeZone,
   SERVER_TIMEZONE,
 } from "../../../lib/timezone";
+import {
+  serverEventDateKey,
+  serverEventDbUtc,
+  serverEventInstant,
+  serverEventIso,
+} from "../../../lib/server-event-time";
 import { computeClockInLateStatus } from "../../../lib/monthly-attendance-status";
 import { breakTypeLabel } from "@/lib/session-break-config";
 import { logServerEmployeeActivity } from "@/lib/admin-activity-log";
@@ -314,17 +320,44 @@ export async function POST(req: NextRequest) {
       clock_out,
       auto_clock_out,
       biometric_token,
+      trust_client_time,
     } = data || {};
-    
-    console.log("Attendance API POST Data:", { employee_id, employee_name, date, clock_in, clock_out });
-    
-    // Restrict attendance date to server timezone (Asia/Karachi)
-    const eventTimestamp = clock_in ?? clock_out ?? null;
-    const formattedDate = eventTimestamp
-      ? getDateStringInTimeZone(eventTimestamp, SERVER_TIMEZONE)
-      : date
-      ? String(date).slice(0, 10)
-      : "";
+
+    // Employee self-service: always Asia/Karachi server clock (ignore PC).
+    // Admin Manage Attendance may set trust_client_time for intentional backfills.
+    const useClientTime = trust_client_time === true;
+    const clientStamp = clock_in ?? clock_out;
+    const eventAt = useClientTime
+      ? new Date(
+          typeof clientStamp === "string" || typeof clientStamp === "number"
+            ? clientStamp
+            : date ?? Date.now(),
+        )
+      : serverEventInstant();
+    if (Number.isNaN(eventAt.getTime())) {
+      return NextResponse.json({ success: false, error: "Invalid timestamp" }, { status: 400 });
+    }
+    const eventIso = useClientTime ? eventAt.toISOString() : serverEventIso(eventAt);
+    const eventDb = useClientTime
+      ? eventIso.slice(0, 19).replace("T", " ")
+      : serverEventDbUtc(eventAt);
+    const formattedDate = useClientTime
+      ? date
+        ? String(date).slice(0, 10)
+        : clock_in || clock_out
+          ? getDateStringInTimeZone(eventAt, SERVER_TIMEZONE)
+          : ""
+      : serverEventDateKey(eventAt);
+
+    console.log("Attendance API POST Data:", {
+      employee_id,
+      employee_name,
+      date: formattedDate,
+      useClientTime,
+      eventIso,
+      has_clock_in: clock_in != null,
+      has_clock_out: clock_out != null,
+    });
 
     if (!employee_id || !formattedDate) {
       return NextResponse.json({ success: false, error: "Missing required fields: employee_id or date" }, { status: 400 });
@@ -371,8 +404,8 @@ export async function POST(req: NextRequest) {
       }
 
       // Clock In: Always INSERT a new row (persist late_minutes for monthly attendance)
-      const clockInIso = new Date(clock_in).toISOString();
-      const clockInDb = clockInIso.slice(0, 19).replace("T", " ");
+      const clockInIso = eventIso;
+      const clockInDb = eventDb;
       let lateMinutesToStore: number | null = null;
       try {
         const [shiftRows] = await conn.execute(
@@ -403,7 +436,7 @@ export async function POST(req: NextRequest) {
         employee_id,
         employee_name,
         formattedDate,
-        clock_in,
+        clock_in: clockInIso,
         late_minutes: lateMinutesToStore,
       });
       await conn.execute(
@@ -467,17 +500,21 @@ export async function POST(req: NextRequest) {
       if (pending) {
         // Auto clock-out: always prefer T.Punch Out (not browser "now"/grace time)
         if (isAutoClockOut) {
+          const hintMs =
+            typeof clock_out === "string" || typeof clock_out === "number"
+              ? new Date(clock_out).getTime()
+              : undefined;
           await performAutoClockOut(
             conn,
             pending.id,
             employee_name || null,
-            clock_out ? new Date(clock_out).getTime() : undefined,
+            Number.isFinite(hintMs as number) ? hintMs : undefined,
             String(employee_id),
           );
           console.log("Auto clock-out record updated from T.Punch Out");
           loggedAction = "auto_clock_out";
         } else {
-          const formattedClockOut = new Date(clock_out).toISOString().slice(0, 19).replace('T', ' ');
+          const formattedClockOut = eventDb;
           await conn.execute(
             `UPDATE ${ATTENDANCE_TABLE}
              SET clock_out = ?,
@@ -514,7 +551,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    return NextResponse.json({ success: true, message: clock_in ? 'inserted' : 'updated' });
+    return NextResponse.json({
+      success: true,
+      message: clock_in ? "inserted" : "updated",
+      date: formattedDate,
+      ...(clock_in != null ? { clock_in: eventIso } : {}),
+      ...(clock_out != null && loggedAction === "clock_out" ? { clock_out: eventIso } : {}),
+      timezone: SERVER_TIMEZONE,
+    });
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : String(error);
     console.error('POST attendance error:', error);

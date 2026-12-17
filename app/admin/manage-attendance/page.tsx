@@ -272,7 +272,8 @@ export default function ManageAttendancePage() {
           employee_name: employeeName,
           date: newRecord.date,
           clock_in: newRecord.clock_in,
-          clock_out: newRecord.clock_out
+          clock_out: newRecord.clock_out,
+          trust_client_time: true,
         })
       });
 
