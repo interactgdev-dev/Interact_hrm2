@@ -272,3 +272,83 @@ export function installmentProgress(schedule: InstallmentScheduleItem[]) {
   const pending = schedule.filter((s) => s.status === "pending").length;
   return { total, paid, paused, pending };
 }
+
+export type OpenAdvanceLedgerRow = {
+  id: number;
+  employee_id: string;
+  employee_name: string;
+  amount: number;
+  created_at: string;
+};
+
+/** Unpaid advance_salary rows (amount > 0, not closed). */
+export async function loadOpenAdvanceLedger(
+  employeeIds?: string[] | null,
+): Promise<OpenAdvanceLedgerRow[]> {
+  const ids = employeeIds
+    ? [...new Set(employeeIds.map(idKey).filter((id) => /^\d+$/.test(id)))]
+    : null;
+  if (ids && !ids.length) return [];
+
+  try {
+    let sql = `SELECT id, employee_id, employee_name, advance_amount, status, created_at
+               FROM advance_salary`;
+    const params: (string | number)[] = [];
+    if (ids) {
+      const idParams = ids.flatMap((id) => [id, Number(id)]);
+      sql += ` WHERE employee_id IN (${idParams.map(() => "?").join(",")})`;
+      params.push(...idParams);
+    }
+    const [rows]: any = await query(sql, params);
+    const out: OpenAdvanceLedgerRow[] = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const id = idKey(row.employee_id);
+      if (ids && !ids.includes(id)) continue;
+      if (isClosedStatus(row.status || "active")) continue;
+      const amount = Number(row.advance_amount) || 0;
+      if (!(amount > 0)) continue;
+      out.push({
+        id: Number(row.id) || 0,
+        employee_id: id,
+        employee_name: String(row.employee_name || "").trim() || `Employee ${id}`,
+        amount,
+        created_at: String(row.created_at || ""),
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Employees who still have unpaid loan installments. */
+export async function loadOpenLoanEmployeeIds(
+  employeeIds?: string[] | null,
+): Promise<string[]> {
+  const ids = employeeIds
+    ? [...new Set(employeeIds.map(idKey).filter((id) => /^\d+$/.test(id)))]
+    : null;
+  if (ids && !ids.length) return [];
+  try {
+    let sql = `SELECT employee_id, original_amount, paid_amount, payable_this_month, status
+               FROM loan_installments`;
+    const params: (string | number)[] = [];
+    if (ids) {
+      const idParams = ids.flatMap((id) => [id, Number(id)]);
+      sql += ` WHERE employee_id IN (${idParams.map(() => "?").join(",")})`;
+      params.push(...idParams);
+    }
+    const [rows]: any = await query(sql, params);
+    const open = new Set<string>();
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const id = idKey(row.employee_id);
+      if (!/^\d+$/.test(id)) continue;
+      if (ids && !ids.includes(id)) continue;
+      if (isClosedStatus(row.status)) continue;
+      if (installmentDue(row) > 0) open.add(id);
+    }
+    return [...open];
+  } catch {
+    return [];
+  }
+}

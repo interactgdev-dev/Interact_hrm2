@@ -22,6 +22,8 @@ import {
   scheduleForLoanRequest,
   installmentProgress,
   totalMonthlyDeduction,
+  loadOpenAdvanceLedger,
+  loadOpenLoanEmployeeIds,
 } from "@/lib/loan-advance-balances";
 import {
   markMonthDeductionsPaid,
@@ -287,9 +289,50 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const employeeIds = enriched.map((r) =>
+    const requestEmpIds = enriched.map((r) =>
       String((r as { employee_id?: string }).employee_id || ""),
     );
+
+    // Register/history must also list unpaid ledger advances/loans that never
+    // went through employee_financial_requests (otherwise cards show amounts
+    // with no rows underneath).
+    const includeLedger =
+      !status || status === "all" || status === "approved";
+    const companyLedger =
+      companyWide ||
+      Boolean(
+        inbox &&
+          approver?.canViewInbox &&
+          approver.allowedEmployeeIds == null,
+      );
+    let ledgerEmpFilter: string[] | null = null;
+    if (employeeId && !inbox && !companyWide) ledgerEmpFilter = [employeeId];
+    else if (!companyLedger && inbox && approver?.allowedEmployeeIds) {
+      ledgerEmpFilter = [...approver.allowedEmployeeIds].filter((id) =>
+        /^\d+$/.test(String(id)),
+      );
+    } else if (!companyLedger && inbox && viewerId) {
+      ledgerEmpFilter = requestEmpIds;
+    }
+
+    const scopedLedgerIds = companyLedger ? null : ledgerEmpFilter ?? [];
+    const openAdvances = includeLedger
+      ? await loadOpenAdvanceLedger(scopedLedgerIds)
+      : [];
+    const openLoanEmpIds = includeLedger
+      ? await loadOpenLoanEmployeeIds(scopedLedgerIds)
+      : [];
+
+    const employeeIds = [
+      ...new Set(
+        [
+          ...requestEmpIds,
+          ...openAdvances.map((a) => a.employee_id),
+          ...openLoanEmpIds,
+          ...(employeeId && !inbox && !companyWide ? [employeeId] : []),
+        ].filter((id) => /^\d+$/.test(String(id))),
+      ),
+    ];
     const balances = await loadEmployeeBalances(employeeIds);
     const schedulesByEmp = await loadLoanInstallmentSchedules(employeeIds);
 
@@ -364,12 +407,141 @@ export async function GET(req: NextRequest) {
       };
     });
 
+    const approvedAdvEmp = new Set(
+      requests
+        .filter(
+          (r) =>
+            String((r as { status?: string }).status || "").toLowerCase() ===
+              "approved" &&
+            String((r as { request_type?: string }).request_type || "").toLowerCase() ===
+              "advance",
+        )
+        .map((r) => String((r as { employee_id?: string }).employee_id || "")),
+    );
+    const approvedLoanEmp = new Set(
+      requests
+        .filter(
+          (r) =>
+            String((r as { status?: string }).status || "").toLowerCase() ===
+              "approved" &&
+            String((r as { request_type?: string }).request_type || "").toLowerCase() ===
+              "loan",
+        )
+        .map((r) => String((r as { employee_id?: string }).employee_id || "")),
+    );
+
+    const ledgerRaw: Record<string, unknown>[] = [];
+    if (!requestType || requestType === "advance") {
+      for (const adv of openAdvances) {
+        if (approvedAdvEmp.has(adv.employee_id)) continue;
+        ledgerRaw.push({
+          id: -Math.abs(adv.id || 0) || -Number(adv.employee_id),
+          employee_id: adv.employee_id,
+          employee_name: adv.employee_name,
+          request_type: "advance",
+          amount: adv.amount,
+          installments: 1,
+          start_month: null,
+          reason: "Outstanding advance",
+          status: "approved",
+          requested_at: adv.created_at,
+          ledger_source: "advance_salary",
+        });
+      }
+    }
+    if (!requestType || requestType === "loan") {
+      for (const eid of openLoanEmpIds) {
+        if (approvedLoanEmp.has(eid)) continue;
+        const bal = balances.get(eid);
+        const remaining = Number(bal?.loanRemaining || 0);
+        if (!(remaining > 0)) continue;
+        const schedule = schedulesByEmp.get(eid) || [];
+        ledgerRaw.push({
+          id: -1000000 - Number(eid),
+          employee_id: eid,
+          employee_name: `Employee ${eid}`,
+          request_type: "loan",
+          amount: remaining,
+          installments: schedule.length || null,
+          start_month: schedule[0]?.month || null,
+          reason: "Outstanding loan",
+          status: "approved",
+          requested_at: "",
+          ledger_source: "loan_installments",
+        });
+      }
+    }
+
+    if (ledgerRaw.length) {
+      let ledgerEnriched = await enrichRows(ledgerRaw);
+      if (inbox && viewerId && !companyWide && approver) {
+        ledgerEnriched = ledgerEnriched.filter((r) =>
+          rowInFinancialScope(
+            String((r as { employee_id?: string }).employee_id || ""),
+            approver,
+            (r as { department_name?: string | null }).department_name,
+          ),
+        );
+      }
+      for (const r of ledgerEnriched) {
+        const eid = String((r as { employee_id?: string }).employee_id || "");
+        const requestTypeLed = String(
+          (r as { request_type?: string }).request_type || "",
+        ).toLowerCase();
+        const amount = Number((r as { amount?: number }).amount) || 0;
+        const remaining = remainingForRequest(
+          {
+            status: "approved",
+            request_type: requestTypeLed,
+            amount,
+            employee_id: eid,
+          },
+          balances,
+        );
+        let schedule: ReturnType<typeof scheduleForLoanRequest> = [];
+        let paid_count: number | null = null;
+        let total_installments: number | null =
+          (r as { installments?: number | null }).installments != null
+            ? Number((r as { installments?: number | null }).installments)
+            : null;
+        let installmentAmount: number | null = null;
+        if (requestTypeLed === "loan") {
+          schedule = schedulesByEmp.get(eid) || [];
+          const prog = installmentProgress(schedule);
+          paid_count = prog.paid;
+          if (prog.total > 0) total_installments = prog.total;
+          const nextDue =
+            schedule.find((s) => s.status === "pending") ||
+            schedule[schedule.length - 1];
+          if (nextDue && Number.isFinite(Number(nextDue.amount))) {
+            installmentAmount = Number(nextDue.amount);
+          }
+        } else {
+          total_installments = 1;
+          paid_count = remaining != null && remaining <= 0 ? 1 : 0;
+        }
+        requests.push({
+          ...r,
+          approved_amount: amount,
+          remaining_amount:
+            requestTypeLed === "advance" ? amount : remaining,
+          installment_amount: installmentAmount,
+          schedule,
+          paid_count,
+          total_installments,
+          viewer_can_approve: false,
+        } as (typeof requests)[number]);
+      }
+    }
+
     type SummaryRow = {
+      id?: number;
       employee_id?: string;
       status?: string;
       request_type?: string;
       amount?: number;
       remaining_amount?: number | null;
+      ledger_source?: string;
     };
     const forSummary = requests as SummaryRow[];
     const outstandingSeen = new Set<string>();
@@ -380,7 +552,9 @@ export async function GET(req: NextRequest) {
       if (String(r.status) !== "approved") continue;
       const eid = String(r.employee_id || "").trim();
       const type = String(r.request_type || "").toLowerCase();
-      const key = `${eid}:${type}`;
+      const key = r.ledger_source
+        ? `ledger:${r.ledger_source}:${r.id}`
+        : `${eid}:${type}`;
       if (!outstandingSeen.has(key)) {
         outstandingSeen.add(key);
         outstandingTotal += Number(r.remaining_amount) || 0;
