@@ -853,8 +853,13 @@ export async function POST(req: NextRequest) {
         await markMonthDeductionsPaid(empId, payrollMonth);
       }
     } else if (request_type === "loan") {
-      const startMonth =
-        start_month || nextMonth(karachiYm());
+      const startMonth = String(start_month || "").trim();
+      if (!/^\d{4}-\d{2}$/.test(startMonth)) {
+        return NextResponse.json(
+          { success: false, error: "Valid start month (YYYY-MM) required" },
+          { status: 400 },
+        );
+      }
       await createLoanInstallments(
         String(employee_id),
         parsedAmount,

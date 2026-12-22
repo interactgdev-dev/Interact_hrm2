@@ -16,12 +16,6 @@ type Props = {
   onCreated?: () => void;
 };
 
-function nextMonthYm() {
-  const d = new Date();
-  d.setMonth(d.getMonth() + 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
 function roundPkr(n: number) {
   return Math.round(Number(n) || 0);
 }
@@ -49,7 +43,7 @@ export default function AdminAddLoanAdvanceForm({
   const [installments, setInstallments] = useState("");
   const [perInstallment, setPerInstallment] = useState("");
   const [paidInstallments, setPaidInstallments] = useState("0");
-  const [startMonth, setStartMonth] = useState(nextMonthYm);
+  const [startMonth, setStartMonth] = useState("");
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const lastLoanEdit = useRef<"count" | "per" | "">("");
@@ -246,6 +240,7 @@ export default function AdminAddLoanAdvanceForm({
       setPaidInstallments("0");
       setInstallments("");
       setPerInstallment("");
+      setStartMonth("");
       lastLoanEdit.current = "";
       setEmployeeId("");
       setEmpQuery("");
@@ -272,6 +267,7 @@ export default function AdminAddLoanAdvanceForm({
             setReason("");
             setEmployeeId("");
             setEmpQuery("");
+            setStartMonth("");
             lastLoanEdit.current = "";
             setOpen(true);
           }}
