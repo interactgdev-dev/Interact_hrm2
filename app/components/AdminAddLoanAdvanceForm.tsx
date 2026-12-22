@@ -22,8 +22,12 @@ function nextMonthYm() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function roundMoney(n: number) {
-  return Math.round(n * 100) / 100;
+function roundPkr(n: number) {
+  return Math.round(Number(n) || 0);
+}
+
+function digitsOnly(raw: string) {
+  return String(raw || "").replace(/[^\d]/g, "");
 }
 
 function empLabel(e: EmpOpt) {
@@ -42,13 +46,13 @@ export default function AdminAddLoanAdvanceForm({
   const [listOpen, setListOpen] = useState(false);
   const [type, setType] = useState<"advance" | "loan">("loan");
   const [amount, setAmount] = useState("");
-  const [installments, setInstallments] = useState("6");
+  const [installments, setInstallments] = useState("");
   const [perInstallment, setPerInstallment] = useState("");
   const [paidInstallments, setPaidInstallments] = useState("0");
   const [startMonth, setStartMonth] = useState(nextMonthYm);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const lastLoanEdit = useRef<"count" | "per">("count");
+  const lastLoanEdit = useRef<"count" | "per" | "">("");
   const pickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -132,39 +136,25 @@ export default function AdminAddLoanAdvanceForm({
 
   const selected = employees.find((e) => e.id === employeeId) || null;
 
-  const totalN =
-    type === "loan" ? Math.max(1, Math.floor(Number(installments) || 0)) : 1;
+  const amountN = roundPkr(Number(amount));
+  const typedCount = Math.floor(Number(installments) || 0);
+  const typedPer = roundPkr(Number(perInstallment));
+  const derivedCount =
+    typedCount > 0
+      ? typedCount
+      : amountN > 0 && typedPer > 0
+        ? Math.min(60, Math.max(1, Math.ceil(amountN / typedPer)))
+        : 0;
+  const totalN = type === "loan" ? derivedCount : 1;
   const paidN = Math.max(
     0,
-    Math.min(totalN, Math.floor(Number(paidInstallments) || 0)),
+    Math.min(Math.max(totalN, 0), Math.floor(Number(paidInstallments) || 0)),
   );
   const remainingN = Math.max(0, totalN - paidN);
-  const perN = Number(perInstallment);
-  const amountN = Number(amount);
   const lastInstallment =
-    type === "loan" &&
-    Number.isFinite(amountN) &&
-    amountN > 0 &&
-    Number.isFinite(perN) &&
-    perN > 0 &&
-    totalN > 0
-      ? roundMoney(amountN - perN * (totalN - 1))
+    type === "loan" && amountN > 0 && typedPer > 0 && totalN > 0
+      ? amountN - typedPer * (totalN - 1)
       : null;
-
-  const syncFromCount = (nextAmount: string, nextCount: string) => {
-    const a = Number(nextAmount);
-    const n = Math.max(1, Math.floor(Number(nextCount) || 0));
-    if (!Number.isFinite(a) || a <= 0 || n < 1) return;
-    setPerInstallment(roundMoney(a / n).toFixed(2));
-  };
-
-  const syncFromPer = (nextAmount: string, nextPer: string) => {
-    const a = Number(nextAmount);
-    const p = Number(nextPer);
-    if (!Number.isFinite(a) || a <= 0 || !Number.isFinite(p) || p <= 0) return;
-    const n = Math.min(60, Math.max(1, Math.ceil(roundMoney(a) / roundMoney(p))));
-    setInstallments(String(n));
-  };
 
   const pickEmployee = (e: EmpOpt) => {
     setEmployeeId(e.id);
@@ -178,22 +168,26 @@ export default function AdminAddLoanAdvanceForm({
       toastError("Select an employee");
       return;
     }
-    const amt = Number(amount);
+    const amt = roundPkr(Number(amount));
     if (!Number.isFinite(amt) || amt <= 0) {
       toastError("Enter a valid amount");
       return;
     }
+    let loanCount = typedCount;
+    let preferredPer: number | undefined;
     if (type === "loan") {
-      if (totalN < 1) {
-        toastError("Installments required");
+      if (loanCount < 1 && typedPer > 0) {
+        loanCount = Math.min(60, Math.max(1, Math.ceil(amt / typedPer)));
+        preferredPer = typedPer;
+      } else if (loanCount >= 1 && typedPer > 0 && lastLoanEdit.current === "per") {
+        preferredPer = typedPer;
+      }
+      if (loanCount < 1) {
+        toastError("Enter installment count or per installment amount");
         return;
       }
-      const resolvedPer =
-        Number.isFinite(perN) && perN > 0
-          ? perN
-          : roundMoney(amt / totalN);
-      if (!Number.isFinite(resolvedPer) || resolvedPer <= 0) {
-        toastError("Enter installment count or per installment amount");
+      if (loanCount > 60) {
+        toastError("Installments cannot exceed 60");
         return;
       }
       if (!/^\d{4}-\d{2}$/.test(startMonth)) {
@@ -211,13 +205,9 @@ export default function AdminAddLoanAdvanceForm({
           employee_name: selected?.name || `Employee ${employeeId}`,
           request_type: type,
           amount: amt,
-          installments: type === "loan" ? totalN : undefined,
+          installments: type === "loan" ? loanCount : undefined,
           installment_amount:
-            type === "loan" && lastLoanEdit.current === "per"
-              ? Number.isFinite(perN) && perN > 0
-                ? perN
-                : undefined
-              : undefined,
+            type === "loan" && preferredPer ? preferredPer : undefined,
           start_month: type === "loan" ? startMonth : undefined,
           reason: reason.trim() || "Added by admin",
           create_approved: true,
@@ -233,13 +223,14 @@ export default function AdminAddLoanAdvanceForm({
         throw new Error(data?.error || "Could not add record");
       }
       toastSuccess(
-        `${type === "loan" ? "Loan" : "Advance"} added for ${selected?.name || employeeId} · paid ${paidN}/${totalN}`,
+        `${type === "loan" ? "Loan" : "Advance"} added for ${selected?.name || employeeId} · paid ${paidN}/${type === "loan" ? loanCount : totalN}`,
       );
       setAmount("");
       setReason("");
       setPaidInstallments("0");
-      setInstallments("6");
+      setInstallments("");
       setPerInstallment("");
+      lastLoanEdit.current = "";
       setEmployeeId("");
       setEmpQuery("");
       setOpen(false);
@@ -257,7 +248,17 @@ export default function AdminAddLoanAdvanceForm({
         <button
           type="button"
           className={styles.openBtn}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setAmount("");
+            setInstallments("");
+            setPerInstallment("");
+            setPaidInstallments("0");
+            setReason("");
+            setEmployeeId("");
+            setEmpQuery("");
+            lastLoanEdit.current = "";
+            setOpen(true);
+          }}
         >
           + Add loan / advance
         </button>
@@ -336,10 +337,7 @@ export default function AdminAddLoanAdvanceForm({
                 const t = e.target.value as "advance" | "loan";
                 setType(t);
                 if (t === "advance") {
-                  setInstallments("1");
                   setPaidInstallments("0");
-                } else if (Number(installments) < 2) {
-                  setInstallments("6");
                 }
               }}
             >
@@ -354,15 +352,9 @@ export default function AdminAddLoanAdvanceForm({
               className={styles.input}
               type="number"
               min={1}
-              step="0.01"
+              step="1"
               value={amount}
-              onChange={(e) => {
-                const next = e.target.value;
-                setAmount(next);
-                if (type !== "loan") return;
-                if (lastLoanEdit.current === "per") syncFromPer(next, perInstallment);
-                else syncFromCount(next, installments);
-              }}
+              onChange={(e) => setAmount(digitsOnly(e.target.value))}
               required
             />
           </div>
@@ -378,12 +370,10 @@ export default function AdminAddLoanAdvanceForm({
                   max={60}
                   value={installments}
                   onChange={(e) => {
-                    const next = e.target.value;
                     lastLoanEdit.current = "count";
-                    setInstallments(next);
-                    syncFromCount(amount, next);
+                    setInstallments(digitsOnly(e.target.value));
                   }}
-                  required
+                  placeholder="e.g. 5"
                 />
               </div>
               <div className={styles.field}>
@@ -401,23 +391,23 @@ export default function AdminAddLoanAdvanceForm({
                 <input
                   className={styles.input}
                   type="number"
-                  min={0.01}
-                  step="0.01"
+                  min={1}
+                  step="1"
                   value={perInstallment}
                   onChange={(e) => {
-                    const next = e.target.value;
                     lastLoanEdit.current = "per";
-                    setPerInstallment(next);
-                    syncFromPer(amount, next);
+                    setPerInstallment(digitsOnly(e.target.value));
                   }}
-                  placeholder="e.g. 2"
+                  placeholder="e.g. 2000"
                 />
                 <p className={styles.pickerHint}>
-                  Enter count or per-installment amount. The other value is
-                  calculated automatically.
+                  Enter installment count or per-installment amount.
+                  {typedCount < 1 && typedPer > 0 && derivedCount > 0
+                    ? ` ${derivedCount} installments will be created.`
+                    : ""}
                   {lastInstallment != null &&
-                  Number.isFinite(perN) &&
-                  lastInstallment !== perN
+                  typedPer > 0 &&
+                  lastInstallment !== typedPer
                     ? ` Last installment will be PKR ${lastInstallment.toLocaleString()}.`
                     : ""}
                 </p>
@@ -458,9 +448,11 @@ export default function AdminAddLoanAdvanceForm({
               {type === "loan" ? (
                 <>
                   <strong>
-                    {paidN}/{totalN} paid
+                    {totalN > 0 ? `${paidN}/${totalN} paid` : "—"}
                   </strong>
-                  <span>{remainingN} remaining</span>
+                  <span>
+                    {totalN > 0 ? `${remainingN} remaining` : "Enter count or amount"}
+                  </span>
                 </>
               ) : (
                 <strong>{paidN >= 1 ? "Recovered" : "Outstanding"}</strong>

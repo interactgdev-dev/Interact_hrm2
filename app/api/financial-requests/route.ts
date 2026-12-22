@@ -161,8 +161,8 @@ async function fetchEmployeePayrollMeta(employeeId: string) {
   return row;
 }
 
-function roundMoney(n: number) {
-  return Math.round(n * 100) / 100;
+function roundPkr(n: number) {
+  return Math.round(Number(n) || 0);
 }
 
 /** Build installment amounts so the full loan principal is scheduled. */
@@ -172,23 +172,22 @@ function splitLoanInstallments(
   preferredPer?: number | null,
 ): number[] {
   const count = Math.max(1, Math.floor(installments) || 1);
-  const total = roundMoney(loanAmount);
+  const total = roundPkr(loanAmount);
   const preferred =
     preferredPer != null && Number.isFinite(preferredPer) && preferredPer > 0
-      ? roundMoney(preferredPer)
+      ? roundPkr(preferredPer)
       : null;
   const amounts: number[] = [];
   let left = total;
   for (let i = 0; i < count; i++) {
     if (i === count - 1) {
-      amounts.push(roundMoney(Math.max(0, left)));
+      amounts.push(Math.max(0, left));
       break;
     }
-    const slice = preferred
-      ? Math.min(preferred, left)
-      : roundMoney(total / count);
-    amounts.push(roundMoney(slice));
-    left = roundMoney(left - slice);
+    const equalSlice = Math.max(1, Math.floor(total / count));
+    const slice = preferred ? Math.min(preferred, left) : Math.min(equalSlice, left);
+    amounts.push(Math.max(0, slice));
+    left = Math.max(0, left - slice);
   }
   return amounts;
 }
@@ -204,7 +203,7 @@ async function createLoanInstallments(
   const empIdNum = Number(employeeId);
   const empId = Number.isFinite(empIdNum) ? empIdNum : employeeId;
   const amounts = splitLoanInstallments(loanAmount, installments, preferredPer);
-  const perMonth = amounts[0] || roundMoney(loanAmount / Math.max(1, installments));
+  const perMonth = amounts[0] || roundPkr(loanAmount / Math.max(1, installments));
   const paidN = Math.max(0, Math.min(installments, Math.floor(paidCount) || 0));
   const [y, m] = startMonth.split("-").map(Number);
   const months: string[] = [];
@@ -703,7 +702,7 @@ export async function POST(req: NextRequest) {
       request_type === "loan" &&
       Number.isFinite(preferredPerRaw) &&
       preferredPerRaw > 0
-        ? Math.round(preferredPerRaw * 100) / 100
+        ? roundPkr(preferredPerRaw)
         : null;
     let loanInstallmentCount =
       request_type === "loan" ? parseInt(String(installments), 10) : 1;
