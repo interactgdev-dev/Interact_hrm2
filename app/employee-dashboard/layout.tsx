@@ -164,13 +164,14 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v6";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v7";
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
   { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
   { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
   { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
+  { name: "Loan & Advance", path: "/employee-dashboard/loan-advance", icon: <FaHandshake /> },
   { name: "My Ticket Inbox", path: "/employee-dashboard/my-tickets", icon: <FaInbox /> },
 ];
 
@@ -551,17 +552,23 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
         t.path !== "/employee-dashboard/my-team" &&
         t.path !== "/employee-dashboard/tickets" &&
         t.path !== "/employee-dashboard/generate-ticket" &&
-        t.path !== "/employee-dashboard/leave-ledger",
+        t.path !== "/employee-dashboard/leave-ledger" &&
+        t.path !== "/employee-dashboard/loan-advance" &&
+        t.path !== "/employee-dashboard/financial-requests" &&
+        t.path !== "/employee-dashboard/loan" &&
+        t.path !== "/employee-dashboard/advance" &&
+        t.path !== "/employee-dashboard/employee-financial-history",
     );
-    const [home, myInfo, myTeam, leaveLedger, myTicketInbox, ...tail] =
+    const [home, myInfo, myTeam, leaveLedger, loanAdvance, myTicketInbox, ...tail] =
       BASE_EMPLOYEE_TABS;
-    // Home → My Info → My Team → Leave Ledger → My Ticket Inbox → Ticket Inbox (HR) → …
+    // Home → My Info → My Team → Leave Ledger → Loan & Advance → My Ticket Inbox → Ticket Inbox (HR) → …
     // Leave apply lives inside Leave Ledger (Overview / Apply / Requests) — no separate Generate Ticket tab.
     return [
       home,
       myInfo,
       myTeam,
       leaveLedger,
+      loanAdvance,
       myTicketInbox,
       ...ticketInbox,
       ...tail,

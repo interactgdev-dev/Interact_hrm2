@@ -1,7 +1,13 @@
 "use client";
 
-import AdvancePage from "../../admin/advance/page";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 
-export default function EmployeeAdvancePage() {
-  return <AdvancePage />;
+/** Removed — Loan & Advance hub. */
+export default function EmployeeAdvanceRedirect() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace("/employee-dashboard/loan-advance");
+  }, [router]);
+  return null;
 }

@@ -172,15 +172,22 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     group: "payroll",
   },
   {
+    permission: "payroll.financial_requests.view",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
+    group: "payroll",
+  },
+  // Legacy advance/loan permissions still open the unified hub (no separate pages).
+  {
     permission: "payroll.advance",
-    name: "Advance",
-    path: "/employee-dashboard/advance",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
     group: "payroll",
   },
   {
     permission: "payroll.loan",
-    name: "Loan",
-    path: "/employee-dashboard/loan",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
     group: "payroll",
   },
   {
@@ -191,8 +198,8 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
   },
   {
     permission: "payroll.financial_history",
-    name: "Financial History",
-    path: "/employee-dashboard/employee-financial-history",
+    name: "Loan & Advance",
+    path: "/employee-dashboard/loan-advance",
     group: "payroll",
   },
   {
@@ -201,13 +208,6 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     path: "/employee-dashboard/salary-disbursement",
     group: "payroll",
   },
-  {
-    permission: "payroll.financial_requests.view",
-    name: "Financial Requests",
-    path: "/employee-dashboard/financial-requests",
-    group: "payroll",
-  },
-
   // ── People ──
   {
     permission: "people.employee_list.view",
@@ -356,10 +356,10 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/manage-breaks": "/employee-dashboard/manage-breaks",
   "/admin/monthly-payroll": "/employee-dashboard/monthly-payroll",
   "/admin/commissions": "/employee-dashboard/commissions",
-  "/admin/advance": "/employee-dashboard/advance",
-  "/admin/loan": "/employee-dashboard/loan",
+  "/admin/loan": "/employee-dashboard/loan-advance",
+  "/admin/advance": "/employee-dashboard/loan-advance",
   "/admin/claims": "/employee-dashboard/claims",
-  "/admin/employee-financial-history": "/employee-dashboard/employee-financial-history",
+  "/admin/employee-financial-history": "/employee-dashboard/loan-advance",
   "/admin/salary-disbursement": "/employee-dashboard/salary-disbursement",
   "/admin/system-control": "/employee-dashboard/system-control",
   "/admin/tickets": "/employee-dashboard/tickets",
@@ -377,7 +377,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/presence-idle": "/employee-dashboard/presence-idle",
   "/admin/monthly-leave-summary": "/employee-dashboard/manage-leaves?tab=requests",
   "/admin/calendar": "/employee-dashboard/calendar",
-  "/admin/financial-requests": "/employee-dashboard/financial-requests",
+  "/admin/financial-requests": "/employee-dashboard/loan-advance",
   "/admin/shift-scheduler": "/employee-dashboard/shift-scheduler",
   "/admin/shift-management": "/employee-dashboard/shift-management",
 };
@@ -411,6 +411,7 @@ export function allowedPathsFromPermissions(permissions: string[]): Set<string> 
   paths.add("/employee-dashboard/my-info");
   paths.add("/employee-dashboard/my-team");
   paths.add("/employee-dashboard/leave-ledger");
+  paths.add("/employee-dashboard/loan-advance");
   paths.add("/employee-dashboard/generate-ticket");
   paths.add("/employee-dashboard/my-tickets");
   return paths;

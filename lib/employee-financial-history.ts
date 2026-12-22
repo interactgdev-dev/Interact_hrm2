@@ -90,12 +90,16 @@ async function fetchLoansFromLegacy(opts: {
   const where: string[] = ["employee_id IS NOT NULL", "month IS NOT NULL"];
   const params: any[] = [];
   if (opts.employeeId != null) {
-    where.push("employee_id = ?");
-    params.push(opts.employeeId);
+    where.push("(employee_id = ? OR employee_id = ?)");
+    params.push(Number(opts.employeeId), String(opts.employeeId));
   }
+  // Include dues in the selected year OR loans created/issued that year
+  // (request approvals often schedule installments into the next calendar year).
   if (opts.year) {
-    where.push("LEFT(month, 4) = ?");
-    params.push(opts.year);
+    where.push(
+      `(LEFT(month, 4) = ? OR LEFT(CAST(created_at AS CHAR), 4) = ?)`,
+    );
+    params.push(opts.year, opts.year);
   }
 
   const [raw]: any = await query(
@@ -481,10 +485,14 @@ export function buildYearOverview(advances: AdvanceRow[], loans: LoanRow[], year
   const advancesTakenCount = advanceActive.length;
   const advancesTakenTotal = advanceActive.reduce((s, a) => s + num(a.amount), 0);
 
-  // Count any loan that starts in year OR has installments in year
+  // Count loans that start / have dues / were issued in the selected year
   const loansIssued = loans.filter((l) => {
     if (String(l.start_month || "").startsWith(year)) return true;
-    return (l.installments || []).some((i) => String(i.due_month || "").startsWith(year));
+    if (String(l.issued_at || "").startsWith(year)) return true;
+    if (String(l.created_at || "").startsWith(year)) return true;
+    return (l.installments || []).some((i) =>
+      String(i.due_month || "").startsWith(year),
+    );
   });
   const loansTakenCount = loansIssued.length;
   const loansTakenPrincipal = loansIssued.reduce((s, l) => s + num(l.principal), 0);
@@ -575,7 +583,7 @@ export async function syncNewLoanFromLegacy(opts: {
     const [result]: any = await query(
       `INSERT INTO employee_loans
          (employee_id, principal, installment_count, start_month, status, notes, issued_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'active', 'Synced from loan page', NOW(), NOW(), NOW())`,
+       VALUES (?, ?, ?, ?, 'active', 'Synced from loan / request approve', NOW(), NOW(), NOW())`,
       [opts.employeeId, opts.principal, opts.installmentCount, opts.startMonth],
     );
     const loanId = result?.insertId;
@@ -623,8 +631,11 @@ export async function syncLoanInstallmentFromLegacy(opts: {
       params.push(Number(opts.payable));
     }
     if (opts.status) {
+      // Legacy loan page uses "stop"; history / payroll use "stopped".
+      const histStatus =
+        opts.status === "stop" ? "stopped" : opts.status;
       updates.push("status = ?");
-      params.push(opts.status);
+      params.push(histStatus);
       if (opts.status === "paid") {
         updates.push("paid_at = NOW()");
         const paid = Number(opts.paidAmount);

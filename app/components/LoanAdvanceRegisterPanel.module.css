@@ -1,0 +1,396 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.statCard {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  min-height: 72px;
+}
+
+.statValue {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 750;
+  color: #0b1220;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.statLabel {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.panel {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.title {
+  margin: 0 0 12px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0b1220;
+}
+
+.filterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+}
+
+.filterField {
+  flex: 0 1 180px;
+  min-width: 140px;
+}
+
+.searchWide {
+  flex: 1 1 240px;
+  min-width: min(100%, 200px);
+}
+
+.filterField label,
+.searchWide label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.input,
+.select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: #fff;
+  color: #111827;
+}
+
+.input:focus,
+.select:focus {
+  outline: none;
+  border-color: #14b8a6;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.tableScroll {
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 1100px;
+  font-size: 13px;
+}
+
+.table th,
+.table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #eef2f7;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.table th {
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.table tbody tr:hover td {
+  background: #f8fffd;
+}
+
+.empty {
+  text-align: center;
+  color: #94a3b8;
+  padding: 28px 12px !important;
+}
+
+.cap {
+  text-transform: capitalize;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.badgePending {
+  color: #c2410c;
+}
+
+.badgeOk {
+  color: #0f766e;
+}
+
+.badgeBad {
+  color: #b91c1c;
+}
+
+.decisionStack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 120px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.decisionTop {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.decisionMid {
+  font-size: 11px;
+  color: #334155;
+  font-weight: 650;
+}
+
+.decisionBot {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  align-items: center;
+}
+
+.csvBtn {
+  appearance: none;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #0f766e;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.csvBtn:hover {
+  border-color: #14b8a6;
+  background: #f0fdfa;
+}
+
+.meta {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.empCell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 140px;
+  white-space: normal;
+}
+
+.empMeta {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.progressTrack {
+  width: 88px;
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  background: #14b8a6;
+}
+
+.manageCell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.linkish {
+  appearance: none;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #0f766e;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.linkish:hover:not(:disabled) {
+  border-color: #14b8a6;
+  background: #f0fdfa;
+}
+
+.pauseBtn {
+  appearance: none;
+  border: none;
+  background: #dc2626;
+  color: #fff;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pauseBtn:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.resumeBtn {
+  appearance: none;
+  border: 1px solid #14b8a6;
+  background: #fff;
+  color: #0f766e;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.resumeBtn:hover:not(:disabled) {
+  background: #f0fdfa;
+}
+
+.pauseBtn:disabled,
+.resumeBtn:disabled,
+.linkish:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.badgePaused {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.scheduleRow td {
+  background: #f8fafc;
+  white-space: normal;
+}
+
+.scheduleBox {
+  padding: 8px 4px 4px;
+}
+
+.scheduleHint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.scheduleTable {
+  width: 100%;
+  max-width: 640px;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.scheduleTable th,
+.scheduleTable td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid #eef2f7;
+}
+
+.scheduleTable th {
+  background: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.scheduleTable tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.amountEdit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.currencyPrefix {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.amountInput {
+  width: 110px;
+  box-sizing: border-box;
+  border: 1px solid #14b8a6;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #0b1220;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.12);
+}
+
+.amountInput:focus {
+  outline: none;
+}

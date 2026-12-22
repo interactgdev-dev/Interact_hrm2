@@ -21,6 +21,13 @@ function safeMoney(n: unknown, fallback = 0): number {
   return Number.isFinite(v) ? v : fallback;
 }
 
+function empIdVariants(employeeId: unknown): Array<string | number> {
+  const raw = String(employeeId ?? "").trim();
+  const n = Number(raw);
+  if (raw && Number.isFinite(n)) return [n, raw];
+  return raw ? [raw] : [];
+}
+
 // GET: Fetch all loan installments (includes payable_this_month)
 export async function GET(req: NextRequest) {
   try {
@@ -28,8 +35,7 @@ export async function GET(req: NextRequest) {
     const [rows]: any = await pool.query(`
       SELECT employee_id, month, original_amount, paid_amount,
              COALESCE(payable_this_month, original_amount) AS payable_this_month,
-             status, CONCAT(employee_id, '-', month) AS loan_key,
-             created_at, updated_at
+             status, created_at, updated_at
       FROM loan_installments
       ${month ? "WHERE month = ?" : ""}
       ORDER BY employee_id, month
@@ -42,12 +48,18 @@ export async function GET(req: NextRequest) {
       let paid = safeMoney(r.paid_amount);
       // Paid rows must show the installment amount, never NaN/blank.
       if (st === "paid" && !(paid > 0)) paid = payable;
+      const empIdNum = Number(r.employee_id);
+      const employee_id = Number.isFinite(empIdNum) ? empIdNum : r.employee_id;
+      const monthVal = String(r.month || "");
       return {
         ...r,
+        employee_id,
+        month: monthVal,
         original_amount: safeMoney(r.original_amount),
         payable_this_month: payable,
         paid_amount: paid,
         status: st,
+        loan_key: `${employee_id}-${monthVal}`,
       };
     });
     return NextResponse.json({ success: true, records });
@@ -120,19 +132,22 @@ export async function PATCH(req: NextRequest) {
     }
     let current: any = null;
     let newPayable: number | null = null;
+    const syncedFuture: Array<{ month: string; payable: number }> = [];
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
 
       // Read current row first to calculate diff for auto-adjust.
+      const ids = empIdVariants(employee_id);
+      const idPlaceholders = ids.map(() => "?").join(",");
       const [currentRows]: any = await conn.query(
         `SELECT employee_id, month, original_amount,
                 COALESCE(payable_this_month, original_amount) AS payable_this_month,
                 status
          FROM loan_installments
-         WHERE employee_id = ? AND month = ?
+         WHERE employee_id IN (${idPlaceholders}) AND month = ?
          LIMIT 1`,
-        [employee_id, month]
+        [...ids, month]
       );
       current = Array.isArray(currentRows) && currentRows.length > 0 ? currentRows[0] : null;
       if (!current) {
@@ -180,9 +195,10 @@ export async function PATCH(req: NextRequest) {
         );
       }
 
-      params.push(employee_id, month);
+      params.push(...ids, month);
       await conn.query(
-        `UPDATE loan_installments SET ${updates.join(", ")}, updated_at = NOW() WHERE employee_id = ? AND month = ?`,
+        `UPDATE loan_installments SET ${updates.join(", ")}, updated_at = NOW()
+         WHERE employee_id IN (${idPlaceholders}) AND month = ?`,
         params
       );
 
@@ -193,9 +209,9 @@ export async function PATCH(req: NextRequest) {
           `SELECT month, original_amount, paid_amount, status,
                   COALESCE(payable_this_month, original_amount) AS payable_this_month
            FROM loan_installments
-           WHERE employee_id = ?
+           WHERE employee_id IN (${idPlaceholders})
            ORDER BY month ASC`,
-          [employee_id]
+          ids
         );
         if (Array.isArray(allRows) && allRows.length > 0) {
           // Find consecutive block containing current month (same loan)
@@ -232,10 +248,16 @@ export async function PATCH(req: NextRequest) {
                 const r = futureRows[i];
                 const val = i === futureRows.length - 1 ? round2(remaining - applied) : perMonth;
                 applied = round2(applied + val);
+                const nextVal = Math.max(0, val);
                 await conn.query(
-                  `UPDATE loan_installments SET payable_this_month = ?, updated_at = NOW() WHERE employee_id = ? AND month = ?`,
-                  [Math.max(0, val), employee_id, r.month]
+                  `UPDATE loan_installments SET payable_this_month = ?, updated_at = NOW()
+                   WHERE employee_id IN (${idPlaceholders}) AND month = ?`,
+                  [nextVal, ...ids, r.month]
                 );
+                syncedFuture.push({
+                  month: String(r.month),
+                  payable: nextVal,
+                });
               }
             }
           }
@@ -267,6 +289,13 @@ export async function PATCH(req: NextRequest) {
       status: status || null,
       paidAmount: paidAmt,
     });
+    for (const f of syncedFuture) {
+      await syncLoanInstallmentFromLegacy({
+        employeeId: employee_id,
+        month: f.month,
+        payable: f.payable,
+      });
+    }
 
     return NextResponse.json({ success: true });
   } catch (err) {
@@ -287,9 +316,11 @@ export async function DELETE(req: NextRequest) {
         { status: 400 }
       );
     }
+    const ids = empIdVariants(employee_id);
+    const idPlaceholders = ids.map(() => "?").join(",");
     await pool.query(
-      `DELETE FROM loan_installments WHERE employee_id = ? AND month = ?`,
-      [employee_id, month]
+      `DELETE FROM loan_installments WHERE employee_id IN (${idPlaceholders}) AND month = ?`,
+      [...ids, month]
     );
     return NextResponse.json({ success: true });
   } catch (err) {
