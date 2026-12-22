@@ -156,6 +156,22 @@ export default function AdminAddLoanAdvanceForm({
       ? amountN - typedPer * (totalN - 1)
       : null;
 
+  const fillPerFromCount = (nextAmount: string, nextCount: string) => {
+    const a = roundPkr(Number(nextAmount));
+    const n = Math.floor(Number(nextCount) || 0);
+    if (!(a > 0) || !(n > 0)) return;
+    const per = Math.floor(a / n);
+    if (per > 0) setPerInstallment(String(per));
+  };
+
+  const fillCountFromPer = (nextAmount: string, nextPer: string) => {
+    const a = roundPkr(Number(nextAmount));
+    const p = roundPkr(Number(nextPer));
+    if (!(a > 0) || !(p > 0)) return;
+    const n = Math.min(60, Math.max(1, Math.ceil(a / p)));
+    setInstallments(String(n));
+  };
+
   const pickEmployee = (e: EmpOpt) => {
     setEmployeeId(e.id);
     setEmpQuery(empLabel(e));
@@ -354,7 +370,13 @@ export default function AdminAddLoanAdvanceForm({
               min={1}
               step="1"
               value={amount}
-              onChange={(e) => setAmount(digitsOnly(e.target.value))}
+              onChange={(e) => {
+                const next = digitsOnly(e.target.value);
+                setAmount(next);
+                if (type !== "loan") return;
+                if (lastLoanEdit.current === "per") fillCountFromPer(next, perInstallment);
+                else if (lastLoanEdit.current === "count") fillPerFromCount(next, installments);
+              }}
               required
             />
           </div>
@@ -370,8 +392,10 @@ export default function AdminAddLoanAdvanceForm({
                   max={60}
                   value={installments}
                   onChange={(e) => {
+                    const next = digitsOnly(e.target.value);
                     lastLoanEdit.current = "count";
-                    setInstallments(digitsOnly(e.target.value));
+                    setInstallments(next);
+                    fillPerFromCount(amount, next);
                   }}
                   placeholder="e.g. 5"
                 />
@@ -395,16 +419,16 @@ export default function AdminAddLoanAdvanceForm({
                   step="1"
                   value={perInstallment}
                   onChange={(e) => {
+                    const next = digitsOnly(e.target.value);
                     lastLoanEdit.current = "per";
-                    setPerInstallment(digitsOnly(e.target.value));
+                    setPerInstallment(next);
+                    fillCountFromPer(amount, next);
                   }}
                   placeholder="e.g. 2000"
                 />
                 <p className={styles.pickerHint}>
-                  Enter installment count or per-installment amount.
-                  {typedCount < 1 && typedPer > 0 && derivedCount > 0
-                    ? ` ${derivedCount} installments will be created.`
-                    : ""}
+                  Enter installment count or per-installment amount. The other
+                  field fills automatically.
                   {lastInstallment != null &&
                   typedPer > 0 &&
                   lastInstallment !== typedPer
