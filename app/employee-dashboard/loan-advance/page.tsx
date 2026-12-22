@@ -40,6 +40,9 @@ type HistoryRow = {
 
 type DashTab = "new" | "requests" | "register" | "employees";
 
+/** Flip to true when employees may submit loan/advance requests again. */
+const EMPLOYEE_SELF_REQUEST_ENABLED = false;
+
 function nextMonthYm() {
   const d = new Date();
   d.setMonth(d.getMonth() + 1);
@@ -230,8 +233,30 @@ export default function EmployeeLoanAdvanceRequestPage() {
   // CEO / mapped head: no New Request form — Requests + Register + History.
   const ceoRequestsOnly = canApprove && canViewInbox;
 
+  const pendingDues = useMemo(() => {
+    return history.filter((row) => {
+      if (String(row.status).toLowerCase() !== "approved") return false;
+      const remaining = Number(row.remaining_amount);
+      return Number.isFinite(remaining) ? remaining > 0 : Number(row.amount) > 0;
+    });
+  }, [history]);
+
+  const pendingDueTotal = useMemo(() => {
+    return pendingDues.reduce((sum, row) => {
+      const remaining = Number(row.remaining_amount);
+      if (Number.isFinite(remaining)) return sum + remaining;
+      return sum + (Number(row.amount) || 0);
+    }, 0);
+  }, [pendingDues]);
+
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!EMPLOYEE_SELF_REQUEST_ENABLED) {
+      setMsg({
+        err: "Loan and advance requests are currently added by admin only.",
+      });
+      return;
+    }
     setMsg({});
     if (!employeeId) {
       setMsg({ err: "Employee session not found. Please log in again." });
@@ -334,7 +359,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
           <p className={styles.heroSub}>
             {canViewInbox
               ? "Request register."
-              : "Submit a salary advance or loan."}
+              : "Request form is visible but disabled for now. Pending dues and your requests stay below."}
           </p>
         ) : null}
         {roleReady ? (
@@ -361,10 +386,14 @@ export default function EmployeeLoanAdvanceRequestPage() {
         <>
       {roleReady ? (
         <nav className={styles.dashTabs} aria-label="Loan & Advance">
-          {!ceoRequestsOnly ? (
+          {!canViewInbox ? (
             <button
               type="button"
-              className={`${styles.dashTab} ${tab === "new" ? styles.dashTabActive : ""}`}
+              className={`${styles.dashTab} ${
+                tab === "new" || tab === "requests"
+                  ? styles.dashTabActive
+                  : ""
+              }`}
               onClick={() => setTab("new")}
             >
               New Request
@@ -439,16 +468,28 @@ export default function EmployeeLoanAdvanceRequestPage() {
           onApprove={(id, remarks) => handleAction(id, "approved", remarks)}
           onReject={(id, remarks) => handleAction(id, "rejected", remarks)}
         />
-      ) : (!canViewInbox || tab === "new") && !ceoRequestsOnly ? (
+      ) : (!canViewInbox || tab === "new" || tab === "requests") &&
+        !ceoRequestsOnly ? (
         <>
-          <section className={styles.panel}>
+          <section
+            className={`${styles.panel} ${
+              EMPLOYEE_SELF_REQUEST_ENABLED ? "" : styles.panelDisabled
+            }`}
+            aria-disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+          >
             <h2 className={styles.panelTitle}>New request</h2>
             <p className={styles.panelHint}>
-              Choose type, enter amount in PKR, and submit.
+              {EMPLOYEE_SELF_REQUEST_ENABLED
+                ? "Choose type, enter amount in PKR, and submit."
+                : "Employee loan and advance requests are disabled for now. Admin will add them."}
             </p>
             {msg.ok && <p className={styles.msgOk}>{msg.ok}</p>}
             {msg.err && <p className={styles.msgErr}>{msg.err}</p>}
             <form onSubmit={onSubmit}>
+              <fieldset
+                className={styles.formLock}
+                disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+              >
               <div className={styles.formGrid}>
                 <div className={styles.field}>
                   <label className={styles.label} htmlFor="la-type">
@@ -459,6 +500,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                     className={styles.select}
                     value={type}
                     onChange={(e) => setType(e.target.value as "advance" | "loan")}
+                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                   >
                     <option value="advance">Salary advance</option>
                     <option value="loan">Loan</option>
@@ -478,6 +520,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                     onChange={(e) => setAmount(e.target.value)}
                     placeholder="0"
                     required
+                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                   />
                 </div>
                 <div className={styles.field}>
@@ -495,6 +538,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                       value={installments}
                       onChange={(e) => setInstallments(e.target.value)}
                       placeholder="Installments"
+                      disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                     />
                   )}
                 </div>
@@ -507,6 +551,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                       className={`${styles.input} ${styles.inputReadonly}`}
                       value={installmentAmt}
                       readOnly
+                      disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                     />
                   ) : (
                     <div className={styles.repayNote}>Full amount next payroll</div>
@@ -524,6 +569,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                       value={startMonth}
                       onChange={(e) => setStartMonth(e.target.value)}
                       required
+                      disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                     />
                   </div>
                 )}
@@ -538,6 +584,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="Briefly explain why you need this…"
                     required
+                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                   />
                 </div>
               </div>
@@ -545,13 +592,16 @@ export default function EmployeeLoanAdvanceRequestPage() {
                 <button
                   type="submit"
                   className={styles.btnPrimary}
-                  disabled={submitting || !employeeId}
+                  disabled={
+                    !EMPLOYEE_SELF_REQUEST_ENABLED || submitting || !employeeId
+                  }
                 >
                   {submitting ? "Submitting…" : "Submit request"}
                 </button>
                 <button
                   type="button"
                   className={styles.btnGhost}
+                  disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                   onClick={() => {
                     setAmount("");
                     setReason("");
@@ -561,13 +611,32 @@ export default function EmployeeLoanAdvanceRequestPage() {
                   Clear
                 </button>
               </div>
+              </fieldset>
             </form>
           </section>
 
           <section className={styles.panel} style={{ marginTop: 16 }}>
-            <h2 className={styles.panelTitle}>Your requests &amp; status</h2>
+            <h2 className={styles.panelTitle}>Pending dues</h2>
             <p className={styles.panelHint}>
-              Approval status, paid installments, and remaining balance.
+              Outstanding loan and advance amounts added by admin.
+            </p>
+            <div className={styles.statusGrid}>
+              <div className={styles.statusChip}>
+                <span className={styles.statusLabel}>Pending due</span>
+                <strong>PKR {pendingDueTotal.toLocaleString()}</strong>
+              </div>
+              <div className={styles.statusChip}>
+                <span className={styles.statusLabel}>Open items</span>
+                <strong>{pendingDues.length}</strong>
+              </div>
+            </div>
+          </section>
+
+          <section className={styles.panel} style={{ marginTop: 16 }}>
+            <h2 className={styles.panelTitle}>My requests</h2>
+            <p className={styles.panelHint}>
+              Admin-added loans and advances, paid installments, and remaining
+              balance.
             </p>
             {history.length === 0 ? (
               <p className={styles.panelHint} style={{ marginBottom: 0 }}>

@@ -38,6 +38,12 @@ function nextMonth(ym: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function karachiYm(): string {
+  return new Date()
+    .toLocaleString("en-CA", { timeZone: "Asia/Karachi" })
+    .slice(0, 7);
+}
+
 async function enrichRows(list: Record<string, unknown>[]) {
   const maps = await loadEmployeePhotoMaps();
   const ids = [
@@ -723,22 +729,14 @@ export async function POST(req: NextRequest) {
       (decisionById === "admin" ? "Admin" : decisionById);
 
     if (!adminCreate) {
-      await query(
-        `INSERT INTO ${FINANCIAL_REQUESTS_TABLE}
-         (employee_id, employee_name, request_type, amount, installments, start_month, reason, status, requested_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
-        [
-          String(employee_id),
-          empName,
-          request_type,
-          parsedAmount,
-          request_type === "loan" ? loanInstallmentCount : null,
-          request_type === "loan" ? start_month : null,
-          reasonText,
-        ],
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Loan and advance requests are currently added by admin only.",
+        },
+        { status: 403 },
       );
-      broadcastFinancialRequestUpdate();
-      return NextResponse.json({ success: true });
     }
 
     // Admin: create already-approved loan/advance (with optional paid progress).
@@ -768,7 +766,7 @@ export async function POST(req: NextRequest) {
     if (request_type === "advance") {
       const empIdNum = Number(employee_id);
       const empId = Number.isFinite(empIdNum) ? empIdNum : String(employee_id);
-      const payrollMonth = new Date().toISOString().slice(0, 7);
+      const payrollMonth = karachiYm();
       await query(
         `INSERT INTO advance_salary (employee_id, employee_name, pseudonym, department, advance_amount, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
@@ -796,7 +794,7 @@ export async function POST(req: NextRequest) {
       }
     } else if (request_type === "loan") {
       const startMonth =
-        start_month || nextMonth(new Date().toISOString().slice(0, 7));
+        start_month || nextMonth(karachiYm());
       await createLoanInstallments(
         String(employee_id),
         parsedAmount,
@@ -909,7 +907,7 @@ export async function PATCH(req: NextRequest) {
         const empId = Number.isFinite(empIdNum)
           ? empIdNum
           : String(existing.employee_id);
-        const payrollMonth = new Date().toISOString().slice(0, 7);
+        const payrollMonth = karachiYm();
         await query(
           `INSERT INTO advance_salary (employee_id, employee_name, pseudonym, department, advance_amount, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, NOW(), NOW())`,
@@ -930,7 +928,7 @@ export async function PATCH(req: NextRequest) {
         const installments = Number(existing.installments) || 1;
         const startMonth =
           existing.start_month ||
-          nextMonth(new Date().toISOString().slice(0, 7));
+          nextMonth(karachiYm());
         await createLoanInstallments(
           String(existing.employee_id),
           parseFloat(String(existing.amount)),

@@ -127,6 +127,31 @@
   box-shadow: 0 8px 24px rgba(11, 18, 32, 0.04);
 }
 
+.panelDisabled {
+  opacity: 0.78;
+}
+
+.formLock {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.formLock:disabled,
+.formLock:disabled * {
+  cursor: not-allowed !important;
+  pointer-events: none;
+}
+
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
 .panelTitle {
   margin: 0 0 4px;
   font-size: 1.05rem;
@@ -259,6 +284,11 @@
   font-weight: 650;
   font-size: 0.85rem;
   cursor: pointer;
+}
+
+.btnGhost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .msgOk {

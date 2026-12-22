@@ -18,6 +18,9 @@ type RequestRow = {
   admin_remark?: string | null;
 };
 
+/** Flip to true when employees may submit loan/advance requests again. */
+const EMPLOYEE_SELF_REQUEST_ENABLED = false;
+
 export function FinancialRequestPage({
   requestType,
   title,
@@ -73,6 +76,10 @@ export function FinancialRequestPage({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!EMPLOYEE_SELF_REQUEST_ENABLED) {
+      setError("Loan and advance requests are currently added by admin only.");
+      return;
+    }
     setSubmitting(true);
     setError("");
     setSuccess("");
@@ -132,12 +139,23 @@ export function FinancialRequestPage({
         </div>
 
         <h1 className={styles.title}>{title}</h1>
-        <p className={styles.sub}>{subtitle}</p>
+        <p className={styles.sub}>
+          {EMPLOYEE_SELF_REQUEST_ENABLED
+            ? subtitle
+            : "Employee loan and advance requests are disabled for now. Admin will add them."}
+        </p>
 
-        <div className={styles.card}>
+        <div
+          className={styles.card}
+          aria-disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+        >
           {success ? <div className={styles.alertOk}>{success}</div> : null}
           {error ? <div className={styles.alertErr}>{error}</div> : null}
           <form onSubmit={handleSubmit} className={styles.formGrid}>
+            <fieldset
+              className={styles.formLock}
+              disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+            >
             <div>
               <label className={styles.label} htmlFor="amount">
                 Amount (PKR)
@@ -152,6 +170,7 @@ export function FinancialRequestPage({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="e.g. 50000"
+                disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
               />
             </div>
             {requestType === "loan" ? (
@@ -169,6 +188,7 @@ export function FinancialRequestPage({
                     required
                     value={installments}
                     onChange={(e) => setInstallments(e.target.value)}
+                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                   />
                 </div>
                 <div>
@@ -182,6 +202,7 @@ export function FinancialRequestPage({
                     required
                     value={startMonth}
                     onChange={(e) => setStartMonth(e.target.value)}
+                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
                   />
                 </div>
               </>
@@ -197,15 +218,19 @@ export function FinancialRequestPage({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Briefly explain why you need this…"
+                disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
               />
             </div>
             <button
               type="submit"
-              disabled={submitting || !employeeId}
+              disabled={
+                !EMPLOYEE_SELF_REQUEST_ENABLED || submitting || !employeeId
+              }
               className={`${styles.submit} ${requestType === "advance" ? styles.submitAdvance : styles.submitLoan}`}
             >
               {submitting ? "Submitting…" : submitLabel}
             </button>
+            </fieldset>
           </form>
         </div>
 
