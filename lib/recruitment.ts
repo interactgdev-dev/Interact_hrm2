@@ -13,6 +13,10 @@ import {
   rolesConflict,
   scoreResumeAgainstJob,
 } from "@/lib/resume-match";
+import {
+  jobLooksLikeLahore,
+  lahoreJobLocationHit,
+} from "@/lib/recruitment-location";
 
 export const RECRUITMENT_VIEW_PERM = "people.recruitment.view";
 export const RECRUITMENT_MANAGE_PERM = "people.recruitment.manage";
@@ -149,11 +153,11 @@ export function scoreApplicationMatch(input: {
   resume_skills: string;
   match_highlight: string;
 } {
-  // Location rules:
-  // 1) Form "Current Address" (location_text) is the single source of truth when filled.
-  //    Do NOT merge City into the hay — City=Lahore must not save a Kasur Current Address.
-  // 2) If form Current Address empty → use CV current address only (permanent ignored when both exist).
-  // 3) Location miss → hard reject (never Pending review).
+  // Location rules for Lahore jobs:
+  // 1) Any Lahore city / Lahore area / local street with City=Lahore passes.
+  // 2) Another city (Karachi, Kasur, Islamabad, …) is rejected.
+  // 3) Form Current Address still wins over City when that address names another city.
+  // 4) If form address is empty, use CV current address.
   const loc = String(input.locationText || "").trim();
   const city = String(input.city || "").trim();
   const formHay = (loc || city).toLowerCase();
@@ -174,11 +178,23 @@ export function scoreApplicationMatch(input: {
   const keywordHit = (hay: string) =>
     Boolean(hay) && keywords.some((k) => k.length >= 3 && hay.includes(k));
 
+  const lahoreJob = jobLooksLikeLahore(
+    String(input.jobLocation || ""),
+    input.locationKeywords,
+  );
+  const locationOk = (hay: string) => {
+    if (!lahoreJob) return keywordHit(hay);
+    return lahoreJobLocationHit({
+      address: loc || hay,
+      city,
+      jobKeywordsHit: keywordHit(hay) || keywordHit(city.toLowerCase()),
+    });
+  };
+
   let locationHit = false;
   let locationNote = "Location did not match job requirement";
   if (formHay) {
-    // Form filled → decide ONLY from form (do not rescue with CV Lahore/permanent).
-    if (keywordHit(formHay)) {
+    if (locationOk(formHay)) {
       locationHit = true;
       locationNote =
         formSource === "form_current_address"
@@ -189,7 +205,14 @@ export function scoreApplicationMatch(input: {
       locationNote = `Location rejected — form says “${(loc || city).slice(0, 80)}” (not job area)`;
     }
   } else if (resumeLoc.hay) {
-    if (keywordHit(resumeLoc.hay)) {
+    const cvOk = lahoreJob
+      ? lahoreJobLocationHit({
+          address: resumeLoc.hay,
+          city,
+          jobKeywordsHit: keywordHit(resumeLoc.hay),
+        })
+      : keywordHit(resumeLoc.hay);
+    if (cvOk) {
       locationHit = true;
       locationNote =
         resumeLoc.mode === "current"
@@ -1227,6 +1250,39 @@ export async function reclassifyNearThresholdPending(): Promise<number> {
     if (Number(result?.affectedRows || 0) > 0) moved += 1;
   }
   return moved;
+}
+
+let lahoreLocationRepairDone = false;
+
+/** Re-score pending CVs that were held only because a Lahore street/area missed the word Lahore. */
+export async function reevaluateLahoreLocationRejects(): Promise<number> {
+  if (lahoreLocationRepairDone) return 0;
+  const [rows] = (await query(
+    `SELECT a.id, a.match_status, a.match_notes
+     FROM job_applications a
+     WHERE a.match_status = 'pending_review'`,
+  )) as any;
+  if (!Array.isArray(rows) || !rows.length) {
+    lahoreLocationRepairDone = true;
+    return 0;
+  }
+  let updated = 0;
+  for (const r of rows) {
+    const notes = String(r.match_notes || "");
+    if (!/wrong location|Location rejected|not job area/i.test(notes)) continue;
+    const next = await reparseApplicationCv(Number(r.id));
+    if (next && next.match_status !== "pending_review") updated += 1;
+    else if (
+      next &&
+      !/wrong location|Location rejected|not job area/i.test(
+        String(next.match_notes || ""),
+      )
+    ) {
+      updated += 1;
+    }
+  }
+  lahoreLocationRepairDone = true;
+  return updated;
 }
 
 export async function updateApplicationMatchStatus(

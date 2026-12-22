@@ -17,6 +17,7 @@ import {
   listJobFormFields,
   listJobOpenings,
   reclassifyNearThresholdPending,
+  reevaluateLahoreLocationRejects,
   rematchApplicationsForJob,
   reparseApplicationCv,
   syncAllOpenJobGoogleApplications,
@@ -104,6 +105,7 @@ export async function GET(req: NextRequest) {
 
     await ensureNetworkAdminJob();
     await reclassifyNearThresholdPending();
+    await reevaluateLahoreLocationRejects();
 
     const { searchParams } = req.nextUrl;
     const view = String(searchParams.get("view") || "overview").toLowerCase();
