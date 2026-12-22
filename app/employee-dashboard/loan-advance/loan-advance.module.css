@@ -119,6 +119,20 @@
   color: #0f766e;
 }
 
+.hrRequestBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.hrRequestHint {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
 .panel {
   background: #fff;
   border: 1px solid var(--ig-line);

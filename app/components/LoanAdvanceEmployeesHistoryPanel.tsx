@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import type { RegisterRow } from "@/app/components/LoanAdvanceRegisterPanel";
+import { formatKarachiDateTime, parseDbDateTime } from "@/lib/timezone";
 import styles from "./LoanAdvanceEmployeesHistoryPanel.module.css";
 
 type EmpAgg = {
@@ -21,8 +22,6 @@ type EmpAgg = {
   latestApprovedAt: string | null;
 };
 
-const KARACHI_TZ = "Asia/Karachi";
-
 function fmtMoney(n: number) {
   return `PKR ${Number(n || 0).toLocaleString(undefined, {
     maximumFractionDigits: 2,
@@ -30,27 +29,16 @@ function fmtMoney(n: number) {
 }
 
 function fmtKarachiDateTime(raw: string | null | undefined) {
-  if (!raw) return "—";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-GB", {
-    timeZone: KARACHI_TZ, // Asia/Karachi
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
+  return formatKarachiDateTime(raw);
 }
 
 function isLater(a: string | null | undefined, b: string | null | undefined) {
   if (!a) return false;
   if (!b) return true;
-  const ta = new Date(a).getTime();
-  const tb = new Date(b).getTime();
-  if (Number.isNaN(ta)) return false;
-  if (Number.isNaN(tb)) return true;
+  const ta = parseDbDateTime(a)?.getTime();
+  const tb = parseDbDateTime(b)?.getTime();
+  if (ta == null || Number.isNaN(ta)) return false;
+  if (tb == null || Number.isNaN(tb)) return true;
   return ta >= tb;
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { formatKarachiDateTime, karachiYmdFromDb } from "@/lib/timezone";
 import styles from "./LoanAdvanceRequestsTable.module.css";
 
 export type LoanAdvanceRequestRow = {
@@ -38,21 +39,9 @@ type Props = {
   emptyHint?: string;
 };
 
-const KARACHI_TZ = "Asia/Karachi";
-
 function fmtDate(raw: string | null | undefined) {
   if (!raw) return "—";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return String(raw);
-  return d.toLocaleString("en-GB", {
-    timeZone: KARACHI_TZ, // Asia/Karachi
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
+  return formatKarachiDateTime(raw);
 }
 
 function fmtMoney(n: number | null | undefined) {
@@ -61,13 +50,7 @@ function fmtMoney(n: number | null | undefined) {
 }
 
 function ymdLocal(raw: string | null | undefined) {
-  if (!raw) return "";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return "";
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return karachiYmdFromDb(raw);
 }
 
 export default function LoanAdvanceRequestsTable({

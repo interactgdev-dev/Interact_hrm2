@@ -3,6 +3,7 @@
 import React from "react";
 import { EmployeeAvatar } from "../../components/EmployeeAvatar";
 import { employeeInitials } from "../../../lib/employee-photo-shared";
+import { formatKarachiDateTime } from "@/lib/timezone";
 import styles from "../financial-request.module.css";
 
 type RequestType = "advance" | "loan";
@@ -251,7 +252,7 @@ export function FinancialRequestPage({
                     </span>
                   </div>
                   <div className={styles.historyMeta}>
-                    {new Date(row.requested_at).toLocaleString()}
+                    {formatKarachiDateTime(row.requested_at)}
                     {requestType === "loan" && row.installments
                       ? ` · ${row.installments} installments`
                       : ""}

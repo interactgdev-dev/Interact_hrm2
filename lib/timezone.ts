@@ -125,6 +125,52 @@ export function dateTimeLocalToIsoInTimeZone(
 }
 
 /**
+ * Parse DB / API timestamps.
+ * Naive "YYYY-MM-DD HH:mm:ss" from Mongo sqlNow() is UTC wall clock.
+ * ISO values with Z or offset are treated as true instants.
+ */
+export function parseDbDateTime(value: unknown): Date | null {
+  if (value == null || value === "") return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  const s = String(value).trim();
+  if (!s || s === "null") return null;
+  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s)) {
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s)) {
+    const iso = (s.includes("T") ? s : s.replace(" ", "T")).replace(/\.\d+$/, "");
+    const d = new Date(`${iso}Z`);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Loan/Advance tables: show requested/approved time in Asia/Karachi. */
+export function formatKarachiDateTime(value: unknown): string {
+  const date = parseDbDateTime(value);
+  if (!date) return value == null || value === "" ? "—" : String(value);
+  return date.toLocaleString("en-GB", {
+    timeZone: SERVER_TIMEZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+export function karachiYmdFromDb(value: unknown): string {
+  const date = parseDbDateTime(value);
+  if (!date) return "";
+  return getDateStringInTimeZone(date, SERVER_TIMEZONE);
+}
+
+/**
  * Format ticket / DB timestamps for UI in Asia/Karachi.
  * Naive "YYYY-MM-DD HH:mm:ss" from Mongo sqlNow() is UTC wall clock.
  */

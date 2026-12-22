@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import styles from "./LoanAdvanceRegisterPanel.module.css";
 import type { LoanAdvanceRequestRow } from "./LoanAdvanceRequestsTable";
 import { toastError, toastSuccess } from "@/lib/app-toast";
+import { formatKarachiDateTime } from "@/lib/timezone";
 
 export type RegisterSummary = {
   awaitingHr?: number;
@@ -44,21 +45,8 @@ function fmtMoney(n: number | null | undefined) {
   })}`;
 }
 
-const KARACHI_TZ = "Asia/Karachi";
-
 function fmtKarachiDateTime(raw: string | null | undefined) {
-  if (!raw) return "—";
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("en-GB", {
-    timeZone: KARACHI_TZ, // Asia/Karachi
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
+  return formatKarachiDateTime(raw);
 }
 
 function decisionLabel(status: string) {
@@ -300,7 +288,7 @@ export default function LoanAdvanceRegisterPanel({
         r.pseudonym || "",
         r.department_name || "",
         r.request_type,
-        r.requested_at || "",
+        r.requested_at ? formatKarachiDateTime(r.requested_at) : "",
         r.amount,
         r.approved_amount ?? "",
         total,
@@ -309,7 +297,7 @@ export default function LoanAdvanceRegisterPanel({
         r.remaining_amount ?? "",
         r.status,
         r.decision_by_name || "",
-        r.decision_at || "",
+        r.decision_at ? formatKarachiDateTime(r.decision_at) : "",
         r.ceo_remarks || r.admin_remark || "",
         (r.reason || "").replace(/\s+/g, " ").trim(),
       ]

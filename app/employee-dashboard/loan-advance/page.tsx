@@ -10,6 +10,7 @@ import LoanAdvanceRegisterPanel, {
   type RegisterSummary,
 } from "@/app/components/LoanAdvanceRegisterPanel";
 import LoanAdvanceEmployeesHistoryPanel from "@/app/components/LoanAdvanceEmployeesHistoryPanel";
+import { formatKarachiDateTime } from "@/lib/timezone";
 
 type HistoryScheduleItem = {
   month: string;
@@ -452,6 +453,23 @@ export default function EmployeeLoanAdvanceRequestPage() {
           }
         />
       ) : tab === "requests" && canViewInbox ? (
+        <>
+          {isHrViewer ? (
+            <div className={styles.hrRequestBar}>
+              <button
+                type="button"
+                className={styles.btnPrimary}
+                disabled
+                title="HR loan and advance requests are disabled for now."
+              >
+                Request loan / advance
+              </button>
+              <p className={styles.hrRequestHint}>
+                HR can request their own loan or advance here. This is disabled
+                for now.
+              </p>
+            </div>
+          ) : null}
         <LoanAdvanceRequestsTable
           title="Requests"
           rows={inbox}
@@ -468,6 +486,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
           onApprove={(id, remarks) => handleAction(id, "approved", remarks)}
           onReject={(id, remarks) => handleAction(id, "rejected", remarks)}
         />
+        </>
       ) : (!canViewInbox || tab === "new" || tab === "requests") &&
         !ceoRequestsOnly ? (
         <>
@@ -679,7 +698,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
                       <div className={styles.historyMeta}>
                         Requested{" "}
                         {row.requested_at
-                          ? new Date(row.requested_at).toLocaleString()
+                          ? formatKarachiDateTime(row.requested_at)
                           : "—"}
                         {row.decision_by_name
                           ? ` · Decision by ${row.decision_by_name}`
