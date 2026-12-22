@@ -197,6 +197,7 @@ export default function AdminFinancialRequestsPage() {
                   summary={summary}
                   loading={loading}
                   emptyHint="Nothing here yet."
+                  allowDelete
                   onChanged={() => void fetchAll()}
                 />
               </>

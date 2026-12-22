@@ -578,6 +578,7 @@ export async function syncNewLoanFromLegacy(opts: {
   installmentCount: number;
   startMonth: string;
   perMonth: number;
+  amounts?: number[];
 }) {
   try {
     const [result]: any = await query(
@@ -593,11 +594,15 @@ export async function syncNewLoanFromLegacy(opts: {
     for (let i = 0; i < opts.installmentCount; i++) {
       const d = new Date(y, m - 1 + i, 1);
       const dueMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const amt =
+        opts.amounts && Number.isFinite(Number(opts.amounts[i]))
+          ? Number(opts.amounts[i])
+          : opts.perMonth;
       await query(
         `INSERT INTO employee_loan_installments
            (loan_id, installment_no, due_month, original_amount, payable_amount, paid_amount, status, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, 0, 'pending', NOW(), NOW())`,
-        [loanId, i + 1, dueMonth, opts.perMonth, opts.perMonth],
+        [loanId, i + 1, dueMonth, amt, amt],
       );
     }
   } catch {

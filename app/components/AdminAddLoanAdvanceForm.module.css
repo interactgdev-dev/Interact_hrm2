@@ -98,13 +98,61 @@
   box-sizing: border-box;
 }
 
-.select[size] {
-  padding: 6px;
+.pickerField {
+  grid-column: span 2;
 }
 
-.readonly {
-  background: #f8fafc;
+.pickerBox {
+  position: relative;
+}
+
+.pickerList {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+}
+
+.pickerOption {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: #fff;
+  text-align: left;
+  padding: 9px 12px;
+  font-size: 13px;
+  color: #0b1220;
+  cursor: pointer;
+}
+
+.pickerOption:hover,
+.pickerOptionActive {
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.pickerEmpty,
+.pickerHint,
+.pickerPicked {
+  margin: 0;
+  font-size: 12px;
   color: #64748b;
+}
+
+.pickerEmpty {
+  padding: 10px 12px;
+}
+
+.pickerPicked {
+  color: #0f766e;
+  font-weight: 650;
 }
 
 .textarea {

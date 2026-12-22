@@ -161,22 +161,57 @@ async function fetchEmployeePayrollMeta(employeeId: string) {
   return row;
 }
 
+function roundMoney(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
+/** Build installment amounts so the full loan principal is scheduled. */
+function splitLoanInstallments(
+  loanAmount: number,
+  installments: number,
+  preferredPer?: number | null,
+): number[] {
+  const count = Math.max(1, Math.floor(installments) || 1);
+  const total = roundMoney(loanAmount);
+  const preferred =
+    preferredPer != null && Number.isFinite(preferredPer) && preferredPer > 0
+      ? roundMoney(preferredPer)
+      : null;
+  const amounts: number[] = [];
+  let left = total;
+  for (let i = 0; i < count; i++) {
+    if (i === count - 1) {
+      amounts.push(roundMoney(Math.max(0, left)));
+      break;
+    }
+    const slice = preferred
+      ? Math.min(preferred, left)
+      : roundMoney(total / count);
+    amounts.push(roundMoney(slice));
+    left = roundMoney(left - slice);
+  }
+  return amounts;
+}
+
 async function createLoanInstallments(
   employeeId: string,
   loanAmount: number,
   installments: number,
   startMonth: string,
   paidCount = 0,
+  preferredPer?: number | null,
 ) {
   const empIdNum = Number(employeeId);
   const empId = Number.isFinite(empIdNum) ? empIdNum : employeeId;
-  const perMonth = Math.round((loanAmount / installments) * 100) / 100;
+  const amounts = splitLoanInstallments(loanAmount, installments, preferredPer);
+  const perMonth = amounts[0] || roundMoney(loanAmount / Math.max(1, installments));
   const paidN = Math.max(0, Math.min(installments, Math.floor(paidCount) || 0));
   const [y, m] = startMonth.split("-").map(Number);
   const months: string[] = [];
   for (let i = 0; i < installments; i++) {
     const d = new Date(y, m - 1 + i, 1);
     const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const amt = amounts[i] ?? perMonth;
     months.push(month);
     const isPaid = i < paidN;
     await pool.query(
@@ -186,9 +221,9 @@ async function createLoanInstallments(
       [
         empId,
         month,
-        perMonth,
-        isPaid ? perMonth : 0,
-        perMonth,
+        amt,
+        isPaid ? amt : 0,
+        amt,
         isPaid ? "paid" : "pending",
       ],
     );
@@ -199,15 +234,17 @@ async function createLoanInstallments(
     installmentCount: installments,
     startMonth,
     perMonth,
+    amounts,
   });
   // Mirror paid months into history ledger (syncNewLoan always inserts pending).
   for (let i = 0; i < paidN; i++) {
+    const amt = amounts[i] ?? perMonth;
     await syncLoanInstallmentFromLegacy({
       employeeId: empId,
       month: months[i],
-      payable: perMonth,
+      payable: amt,
       status: "paid",
-      paidAmount: perMonth,
+      paidAmount: amt,
     });
   }
 }
@@ -635,6 +672,8 @@ export async function POST(req: NextRequest) {
       decidedByName,
       paid_installments,
       paidInstallments,
+      installment_amount,
+      installmentAmount,
       admin_remark,
       ceo_remarks,
     } = body;
@@ -659,12 +698,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const loanInstallmentCount =
+    const preferredPerRaw = Number(installment_amount ?? installmentAmount);
+    const preferredPer =
+      request_type === "loan" &&
+      Number.isFinite(preferredPerRaw) &&
+      preferredPerRaw > 0
+        ? Math.round(preferredPerRaw * 100) / 100
+        : null;
+    let loanInstallmentCount =
       request_type === "loan" ? parseInt(String(installments), 10) : 1;
     if (request_type === "loan") {
+      if (
+        (isNaN(loanInstallmentCount) || loanInstallmentCount < 1) &&
+        preferredPer
+      ) {
+        loanInstallmentCount = Math.max(
+          1,
+          Math.ceil(parsedAmount / preferredPer),
+        );
+      }
       if (isNaN(loanInstallmentCount) || loanInstallmentCount < 1) {
         return NextResponse.json(
           { success: false, error: "Installments required for loan" },
+          { status: 400 },
+        );
+      }
+      if (loanInstallmentCount > 60) {
+        return NextResponse.json(
+          { success: false, error: "Installments cannot exceed 60" },
           { status: 400 },
         );
       }
@@ -801,6 +862,7 @@ export async function POST(req: NextRequest) {
         loanInstallmentCount,
         startMonth,
         paidN,
+        preferredPer,
       );
     }
 
@@ -952,6 +1014,163 @@ export async function PATCH(req: NextRequest) {
        WHERE id = ?`,
       [status, remarks, remarks, decisionById, decisionByName, id],
     );
+
+    broadcastFinancialRequestUpdate();
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      { status: 500 },
+    );
+  }
+}
+
+function employeeIdParams(employeeId: string): Array<string | number> {
+  const empIdNum = Number(employeeId);
+  return Number.isFinite(empIdNum)
+    ? [String(employeeId), empIdNum]
+    : [String(employeeId)];
+}
+
+async function deleteLoanMonths(employeeId: string, months: string[]) {
+  const ids = employeeIdParams(employeeId);
+  const idPlaceholders = ids.map(() => "?").join(",");
+  for (const month of months) {
+    if (!month) continue;
+    await query(
+      `DELETE FROM loan_installments WHERE employee_id IN (${idPlaceholders}) AND month = ?`,
+      [...ids, month],
+    );
+    try {
+      const [loanRows]: any = await query(
+        `SELECT id FROM employee_loans WHERE employee_id IN (${idPlaceholders})`,
+        ids,
+      );
+      for (const loan of Array.isArray(loanRows) ? loanRows : []) {
+        const [instRows]: any = await query(
+          `SELECT id FROM employee_loan_installments WHERE loan_id = ? AND due_month = ?`,
+          [loan.id, month],
+        );
+        for (const row of Array.isArray(instRows) ? instRows : []) {
+          await query(`DELETE FROM employee_loan_installments WHERE id = ?`, [
+            row.id,
+          ]);
+        }
+        const [left]: any = await query(
+          `SELECT COUNT(*) AS c FROM employee_loan_installments WHERE loan_id = ?`,
+          [loan.id],
+        );
+        if (!(Number(left?.[0]?.c ?? left?.[0]?.n ?? left?.[0]?.count) > 0)) {
+          await query(`DELETE FROM employee_loans WHERE id = ?`, [loan.id]);
+        }
+      }
+    } catch {
+      /* history tables may be missing */
+    }
+  }
+}
+
+async function deleteAdvanceForEmployee(employeeId: string) {
+  const ids = employeeIdParams(employeeId);
+  const idPlaceholders = ids.map(() => "?").join(",");
+  await query(
+    `DELETE FROM advance_salary WHERE employee_id IN (${idPlaceholders})`,
+    ids,
+  ).catch(() => undefined);
+  await query(
+    `DELETE FROM employee_advances WHERE employee_id IN (${idPlaceholders})`,
+    ids,
+  ).catch(() => undefined);
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    await ensureFinancialRequestsTable();
+    const body = await req.json().catch(() => ({}));
+    const asAdmin =
+      body?.asAdmin === true ||
+      body?.asAdmin === 1 ||
+      body?.asAdmin === "1" ||
+      body?.asAdmin === "true";
+    if (!asAdmin) {
+      return NextResponse.json(
+        { success: false, error: "Admin delete required" },
+        { status: 403 },
+      );
+    }
+
+    const id = Number(body?.id);
+    let employeeId = String(body?.employee_id || "").trim();
+    let requestType = String(body?.request_type || "").trim().toLowerCase();
+    let startMonth = String(body?.start_month || "").trim();
+    let installmentCount = Number(body?.installments) || 0;
+    let requestStatus = "";
+    const ledgerOnly = !(Number.isFinite(id) && id > 0);
+
+    if (!ledgerOnly) {
+      const [rows]: any = await query(
+        `SELECT * FROM ${FINANCIAL_REQUESTS_TABLE} WHERE id = ? LIMIT 1`,
+        [id],
+      );
+      const existing = Array.isArray(rows) ? rows[0] : null;
+      if (!existing) {
+        return NextResponse.json(
+          { success: false, error: "Request not found" },
+          { status: 404 },
+        );
+      }
+      employeeId = String(existing.employee_id || employeeId);
+      requestType = String(existing.request_type || requestType).toLowerCase();
+      startMonth = String(existing.start_month || startMonth);
+      installmentCount = Number(existing.installments) || installmentCount;
+      requestStatus = String(existing.status || "").toLowerCase();
+      await query(`DELETE FROM ${FINANCIAL_REQUESTS_TABLE} WHERE id = ?`, [id]);
+      // Pending / rejected rows never created payroll deductions.
+      if (requestStatus !== "approved") {
+        broadcastFinancialRequestUpdate();
+        return NextResponse.json({ success: true });
+      }
+    }
+
+    if (!employeeId) {
+      return NextResponse.json(
+        { success: false, error: "employee_id required" },
+        { status: 400 },
+      );
+    }
+
+    if (requestType === "loan") {
+      const schedules = await loadLoanInstallmentSchedules([employeeId]);
+      const all = schedules.get(employeeId) || [];
+      const months = ledgerOnly
+        ? all.map((s) => s.month).filter(Boolean)
+        : scheduleForLoanRequest(
+            all,
+            startMonth || null,
+            installmentCount || null,
+          )
+            .map((s) => s.month)
+            .filter(Boolean);
+      if (months.length) {
+        await deleteLoanMonths(employeeId, months);
+      }
+    } else if (requestType === "advance") {
+      const empIds = employeeIdParams(employeeId);
+      const empPlaceholders = empIds.map(() => "?").join(",");
+      const [otherAdv]: any = await query(
+        `SELECT id FROM ${FINANCIAL_REQUESTS_TABLE}
+         WHERE employee_id IN (${empPlaceholders})
+           AND request_type = 'advance' AND status = 'approved'
+         LIMIT 1`,
+        empIds,
+      );
+      if (!Array.isArray(otherAdv) || otherAdv.length === 0) {
+        await deleteAdvanceForEmployee(employeeId);
+      }
+    }
 
     broadcastFinancialRequestUpdate();
     return NextResponse.json({ success: true });

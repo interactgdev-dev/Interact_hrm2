@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./AdminAddLoanAdvanceForm.module.css";
 import { toastError, toastSuccess } from "@/lib/app-toast";
 
@@ -22,6 +22,14 @@ function nextMonthYm() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function roundMoney(n: number) {
+  return Math.round(n * 100) / 100;
+}
+
+function empLabel(e: EmpOpt) {
+  return `${e.name} (ID ${e.id}${e.department ? ` · ${e.department}` : ""})`;
+}
+
 export default function AdminAddLoanAdvanceForm({
   viewerId,
   decidedByName,
@@ -31,17 +39,32 @@ export default function AdminAddLoanAdvanceForm({
   const [employees, setEmployees] = useState<EmpOpt[]>([]);
   const [empQuery, setEmpQuery] = useState("");
   const [employeeId, setEmployeeId] = useState("");
+  const [listOpen, setListOpen] = useState(false);
   const [type, setType] = useState<"advance" | "loan">("loan");
   const [amount, setAmount] = useState("");
   const [installments, setInstallments] = useState("6");
+  const [perInstallment, setPerInstallment] = useState("");
   const [paidInstallments, setPaidInstallments] = useState("0");
   const [startMonth, setStartMonth] = useState(nextMonthYm);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const lastLoanEdit = useRef<"count" | "per">("count");
+  const pickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/employee-list", { cache: "no-store" })
+    const qs = viewerId
+      ? `?viewerId=${encodeURIComponent(viewerId)}`
+      : "";
+    fetch(`/api/employee-list${qs}`, {
+      cache: "no-store",
+      headers: viewerId
+        ? {
+            "x-employee-id": viewerId,
+            "x-hrm-employee-id": viewerId,
+          }
+        : undefined,
+    })
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
@@ -78,11 +101,25 @@ export default function AdminAddLoanAdvanceForm({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [viewerId]);
+
+  useEffect(() => {
+    if (!listOpen) return;
+    const onDoc = (ev: MouseEvent) => {
+      if (!pickerRef.current?.contains(ev.target as Node)) {
+        setListOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [listOpen]);
 
   const filteredEmps = useMemo(() => {
     const q = empQuery.trim().toLowerCase();
-    if (!q) return employees.slice(0, 80);
+    const selected = employees.find((e) => e.id === employeeId);
+    const searchingSelected =
+      selected && empQuery.trim() === empLabel(selected);
+    if (!q || searchingSelected) return employees.slice(0, 80);
     return employees
       .filter(
         (e) =>
@@ -91,7 +128,7 @@ export default function AdminAddLoanAdvanceForm({
           (e.department || "").toLowerCase().includes(q),
       )
       .slice(0, 80);
-  }, [employees, empQuery]);
+  }, [employees, empQuery, employeeId]);
 
   const selected = employees.find((e) => e.id === employeeId) || null;
 
@@ -102,13 +139,38 @@ export default function AdminAddLoanAdvanceForm({
     Math.min(totalN, Math.floor(Number(paidInstallments) || 0)),
   );
   const remainingN = Math.max(0, totalN - paidN);
+  const perN = Number(perInstallment);
+  const amountN = Number(amount);
+  const lastInstallment =
+    type === "loan" &&
+    Number.isFinite(amountN) &&
+    amountN > 0 &&
+    Number.isFinite(perN) &&
+    perN > 0 &&
+    totalN > 0
+      ? roundMoney(amountN - perN * (totalN - 1))
+      : null;
 
-  const installmentAmt = useMemo(() => {
-    if (type !== "loan") return "";
-    const a = Number(amount);
-    if (!Number.isFinite(a) || a <= 0 || totalN < 1) return "";
-    return (Math.round((a / totalN) * 100) / 100).toFixed(2);
-  }, [type, amount, totalN]);
+  const syncFromCount = (nextAmount: string, nextCount: string) => {
+    const a = Number(nextAmount);
+    const n = Math.max(1, Math.floor(Number(nextCount) || 0));
+    if (!Number.isFinite(a) || a <= 0 || n < 1) return;
+    setPerInstallment(roundMoney(a / n).toFixed(2));
+  };
+
+  const syncFromPer = (nextAmount: string, nextPer: string) => {
+    const a = Number(nextAmount);
+    const p = Number(nextPer);
+    if (!Number.isFinite(a) || a <= 0 || !Number.isFinite(p) || p <= 0) return;
+    const n = Math.min(60, Math.max(1, Math.ceil(roundMoney(a) / roundMoney(p))));
+    setInstallments(String(n));
+  };
+
+  const pickEmployee = (e: EmpOpt) => {
+    setEmployeeId(e.id);
+    setEmpQuery(empLabel(e));
+    setListOpen(false);
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,6 +186,14 @@ export default function AdminAddLoanAdvanceForm({
     if (type === "loan") {
       if (totalN < 1) {
         toastError("Installments required");
+        return;
+      }
+      const resolvedPer =
+        Number.isFinite(perN) && perN > 0
+          ? perN
+          : roundMoney(amt / totalN);
+      if (!Number.isFinite(resolvedPer) || resolvedPer <= 0) {
+        toastError("Enter installment count or per installment amount");
         return;
       }
       if (!/^\d{4}-\d{2}$/.test(startMonth)) {
@@ -142,6 +212,12 @@ export default function AdminAddLoanAdvanceForm({
           request_type: type,
           amount: amt,
           installments: type === "loan" ? totalN : undefined,
+          installment_amount:
+            type === "loan" && lastLoanEdit.current === "per"
+              ? Number.isFinite(perN) && perN > 0
+                ? perN
+                : undefined
+              : undefined,
           start_month: type === "loan" ? startMonth : undefined,
           reason: reason.trim() || "Added by admin",
           create_approved: true,
@@ -163,6 +239,9 @@ export default function AdminAddLoanAdvanceForm({
       setReason("");
       setPaidInstallments("0");
       setInstallments("6");
+      setPerInstallment("");
+      setEmployeeId("");
+      setEmpQuery("");
       setOpen(false);
       onCreated?.();
     } catch (err) {
@@ -200,29 +279,52 @@ export default function AdminAddLoanAdvanceForm({
       </div>
       <form className={styles.form} onSubmit={onSubmit}>
         <div className={styles.grid}>
-          <div className={styles.field}>
+          <div className={`${styles.field} ${styles.pickerField}`} ref={pickerRef}>
             <label className={styles.label}>Employee</label>
+            <div className={styles.pickerBox}>
             <input
               className={styles.input}
               value={empQuery}
-              onChange={(e) => setEmpQuery(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setEmpQuery(next);
+                setListOpen(true);
+                if (selected && next !== empLabel(selected)) {
+                  setEmployeeId("");
+                }
+              }}
+              onFocus={() => setListOpen(true)}
               placeholder="Search name, ID, department…"
+              autoComplete="off"
             />
-            <select
-              className={styles.select}
-              value={employeeId}
-              onChange={(e) => setEmployeeId(e.target.value)}
-              required
-              size={Math.min(8, Math.max(4, filteredEmps.length || 4))}
-            >
-              <option value="">Select employee…</option>
-              {filteredEmps.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.name} (ID {e.id}
-                  {e.department ? ` · ${e.department}` : ""})
-                </option>
-              ))}
-            </select>
+            {listOpen ? (
+              <div className={styles.pickerList} role="listbox">
+                {filteredEmps.length === 0 ? (
+                  <div className={styles.pickerEmpty}>No employee found</div>
+                ) : (
+                  filteredEmps.map((e) => (
+                    <button
+                      key={e.id}
+                      type="button"
+                      role="option"
+                      aria-selected={e.id === employeeId}
+                      className={`${styles.pickerOption} ${
+                        e.id === employeeId ? styles.pickerOptionActive : ""
+                      }`}
+                      onClick={() => pickEmployee(e)}
+                    >
+                      {empLabel(e)}
+                    </button>
+                  ))
+                )}
+              </div>
+            ) : null}
+            </div>
+            {selected ? (
+              <p className={styles.pickerPicked}>Selected: {empLabel(selected)}</p>
+            ) : (
+              <p className={styles.pickerHint}>Select an employee from the list.</p>
+            )}
           </div>
 
           <div className={styles.field}>
@@ -254,7 +356,13 @@ export default function AdminAddLoanAdvanceForm({
               min={1}
               step="0.01"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setAmount(next);
+                if (type !== "loan") return;
+                if (lastLoanEdit.current === "per") syncFromPer(next, perInstallment);
+                else syncFromCount(next, installments);
+              }}
               required
             />
           </div>
@@ -269,7 +377,12 @@ export default function AdminAddLoanAdvanceForm({
                   min={1}
                   max={60}
                   value={installments}
-                  onChange={(e) => setInstallments(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    lastLoanEdit.current = "count";
+                    setInstallments(next);
+                    syncFromCount(amount, next);
+                  }}
                   required
                 />
               </div>
@@ -286,10 +399,28 @@ export default function AdminAddLoanAdvanceForm({
               <div className={styles.field}>
                 <label className={styles.label}>Per installment (PKR)</label>
                 <input
-                  className={`${styles.input} ${styles.readonly}`}
-                  value={installmentAmt}
-                  readOnly
+                  className={styles.input}
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  value={perInstallment}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    lastLoanEdit.current = "per";
+                    setPerInstallment(next);
+                    syncFromPer(amount, next);
+                  }}
+                  placeholder="e.g. 2"
                 />
+                <p className={styles.pickerHint}>
+                  Enter count or per-installment amount. The other value is
+                  calculated automatically.
+                  {lastInstallment != null &&
+                  Number.isFinite(perN) &&
+                  lastInstallment !== perN
+                    ? ` Last installment will be PKR ${lastInstallment.toLocaleString()}.`
+                    : ""}
+                </p>
               </div>
             </>
           ) : null}

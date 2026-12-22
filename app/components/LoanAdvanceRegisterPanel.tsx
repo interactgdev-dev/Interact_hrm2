@@ -36,6 +36,7 @@ type Props = {
   loading?: boolean;
   emptyHint?: string;
   onChanged?: () => void;
+  allowDelete?: boolean;
 };
 
 function fmtMoney(n: number | null | undefined) {
@@ -108,6 +109,7 @@ export default function LoanAdvanceRegisterPanel({
   loading,
   emptyHint = "Nothing here yet.",
   onChanged,
+  allowDelete = false,
 }: Props) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<"all" | "loan" | "advance">("all");
@@ -251,6 +253,40 @@ export default function LoanAdvanceRegisterPanel({
       onChanged?.();
     } catch (e) {
       toastError(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const deleteRow = async (r: RegisterRow) => {
+    const kind = r.request_type === "loan" ? "loan" : "advance";
+    const ok = window.confirm(
+      `Delete this ${kind} for ${r.employee_name}? This removes the register row and its payroll deductions.`,
+    );
+    if (!ok) return;
+    setBusyKey(`${r.id}:delete`);
+    try {
+      const res = await fetch("/api/financial-requests", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: r.id,
+          employee_id: r.employee_id,
+          request_type: r.request_type,
+          start_month: r.start_month,
+          installments: r.total_installments ?? r.installments,
+          asAdmin: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data?.success === false) {
+        throw new Error(data?.error || "Delete failed");
+      }
+      toastSuccess(`${kind === "loan" ? "Loan" : "Advance"} deleted`);
+      if (expandedId === r.id) setExpandedId(null);
+      onChanged?.();
+    } catch (e) {
+      toastError(e instanceof Error ? e.message : "Delete failed");
     } finally {
       setBusyKey(null);
     }
@@ -534,8 +570,10 @@ export default function LoanAdvanceRegisterPanel({
                         </td>
                         <td>{r.ceo_remarks || r.admin_remark || "—"}</td>
                         <td>
-                          {canManage ? (
+                          {canManage || allowDelete ? (
                             <div className={styles.manageCell}>
+                              {canManage ? (
+                                <>
                               <button
                                 type="button"
                                 className={styles.linkish}
@@ -583,6 +621,18 @@ export default function LoanAdvanceRegisterPanel({
                                   }
                                 >
                                   Resume
+                                </button>
+                              ) : null}
+                                </>
+                              ) : null}
+                              {allowDelete ? (
+                                <button
+                                  type="button"
+                                  className={styles.deleteBtn}
+                                  disabled={!!rowBusy}
+                                  onClick={() => void deleteRow(r)}
+                                >
+                                  Delete
                                 </button>
                               ) : null}
                             </div>
