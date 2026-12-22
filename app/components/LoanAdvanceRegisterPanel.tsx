@@ -256,7 +256,7 @@ export default function LoanAdvanceRegisterPanel({
         adjust_remaining: true,
       });
       toastSuccess(
-        "Amount saved. Remaining months were adjusted so the loan total stays the same.",
+        "Amount saved. Any unpaid remainder stays on the loan as a later installment.",
       );
       setEditingKey(null);
       setEditAmount("");

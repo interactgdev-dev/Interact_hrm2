@@ -16,9 +16,14 @@ function isClosedStatus(status: unknown): boolean {
   const s = String(status || "")
     .trim()
     .toLowerCase();
-  return ["paid", "cancelled", "canceled", "closed", "stop", "stopped", "cleared"].includes(
-    s,
-  );
+  return ["paid", "cancelled", "canceled", "closed", "cleared"].includes(s);
+}
+
+function isPausedStatus(status: unknown): boolean {
+  const s = String(status || "")
+    .trim()
+    .toLowerCase();
+  return s === "stop" || s === "stopped";
 }
 
 function installmentDue(row: {
@@ -79,7 +84,8 @@ export async function loadEmployeeBalances(
       const cur = byEmp.get(id) || { remaining: 0, byMonth: new Map() };
       cur.remaining = Math.round((cur.remaining + due) * 100) / 100;
       const month = String(row.month || "").trim();
-      if (month) {
+      // Pause keeps remaining outstanding, but that month is not deducted.
+      if (month && !isPausedStatus(row.status)) {
         cur.byMonth.set(
           month,
           Math.round(((cur.byMonth.get(month) || 0) + due) * 100) / 100,
@@ -122,7 +128,8 @@ export async function loadEmployeeBalances(
     for (const row of Array.isArray(advRows) ? advRows : []) {
       const id = idKey(row.employee_id);
       if (!ids.includes(id)) continue;
-      if (isClosedStatus(row.status || "active")) continue;
+      if (isClosedStatus(row.status || "active") || isPausedStatus(row.status))
+        continue;
       const amt = Number(row.advance_amount) || 0;
       if (!(amt > 0)) continue;
       const cur = map.get(id) || {
@@ -260,7 +267,18 @@ export function scheduleForLoanRequest(
     }
   }
   if (idx < 0) return sorted.slice(0, count);
-  return sorted.slice(idx, idx + count);
+  const sliced = sorted.slice(idx, idx + count);
+  // Leftover remainder installments are appended after the original count.
+  let cursor = sliced[sliced.length - 1]?.month;
+  for (let i = idx + sliced.length; i < sorted.length && cursor; i++) {
+    const [y, m] = cursor.split("-").map(Number);
+    const expect = new Date(y, m, 1);
+    const expectYm = `${expect.getFullYear()}-${String(expect.getMonth() + 1).padStart(2, "0")}`;
+    if (sorted[i].month !== expectYm) break;
+    sliced.push(sorted[i]);
+    cursor = sorted[i].month;
+  }
+  return sliced;
 }
 
 export function installmentProgress(schedule: InstallmentScheduleItem[]) {
@@ -304,7 +322,8 @@ export async function loadOpenAdvanceLedger(
     for (const row of Array.isArray(rows) ? rows : []) {
       const id = idKey(row.employee_id);
       if (ids && !ids.includes(id)) continue;
-      if (isClosedStatus(row.status || "active")) continue;
+      if (isClosedStatus(row.status || "active") || isPausedStatus(row.status))
+        continue;
       const amount = Number(row.advance_amount) || 0;
       if (!(amount > 0)) continue;
       out.push({

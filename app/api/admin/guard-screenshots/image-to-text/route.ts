@@ -13,12 +13,6 @@ export const dynamic = "force-dynamic";
 
 const MAX_BYTES = 15 * 1024 * 1024;
 const TEXT_CACHE_ROOT = path.join(process.cwd(), "uploads", "guard-screenshot-text");
-type ScanResult = {
-  text: string;
-  mode: string;
-  provider: string;
-  note?: string;
-};
 
 function cachePathFor(relativePath: string): string {
   const parts = relativePath.replace(/\\/g, "/").split("/").filter(Boolean);
@@ -32,26 +26,57 @@ function cachePathFor(relativePath: string): string {
   return abs;
 }
 
-async function readCache(relativePath: string, imageMtimeMs: number) {
+const SCAN_CACHE_VERSION = 2; // OCR + vision read
+
+type OcrCachePayload = {
+  text: string;
+  words?: { text: string; confidence: number }[];
+  quality?: number | null;
+  visionAssisted?: boolean;
+  provider?: string;
+  scanVersion?: number;
+  mtimeMs: number;
+};
+
+async function readCache(
+  relativePath: string,
+  imageMtimeMs: number,
+): Promise<OcrCachePayload | null> {
   try {
     const raw = await fs.readFile(cachePathFor(relativePath), "utf8");
-    const saved = JSON.parse(raw) as { text?: string; mtimeMs?: number };
+    const saved = JSON.parse(raw) as OcrCachePayload;
     if (saved.mtimeMs !== imageMtimeMs || !saved.text) return null;
-    return saved.text;
+    // Drop pre-vision OCR-only caches so policy can re-read the screenshot.
+    if (Number(saved.scanVersion) !== SCAN_CACHE_VERSION) return null;
+    return saved;
   } catch {
     return null;
   }
 }
 
-async function writeCache(relativePath: string, imageMtimeMs: number, text: string) {
+async function writeCache(
+  relativePath: string,
+  imageMtimeMs: number,
+  payload: Omit<OcrCachePayload, "mtimeMs">,
+) {
   const file = cachePathFor(relativePath);
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(
     file,
-    JSON.stringify({ mtimeMs: imageMtimeMs, text }),
-    "utf8"
+    JSON.stringify({ mtimeMs: imageMtimeMs, ...payload }),
+    "utf8",
   );
 }
+
+type ScanResult = {
+  text: string;
+  mode: string;
+  provider: string;
+  note?: string;
+  words?: { text: string; confidence: number }[];
+  quality?: number | null;
+  visionAssisted?: boolean;
+};
 
 function scanInChild(absPath: string): Promise<ScanResult> {
   const script = path.join(process.cwd(), "image-to-text", "run-scan.js");
@@ -62,8 +87,8 @@ function scanInChild(absPath: string): Promise<ScanResult> {
       {
         cwd: process.cwd(),
         env: process.env,
-        timeout: 55000,
-        maxBuffer: 1024 * 1024,
+        timeout: 120_000,
+        maxBuffer: 4 * 1024 * 1024,
       },
       (err, stdout) => {
         const raw = String(stdout || "").trim();
@@ -73,6 +98,9 @@ function scanInChild(absPath: string): Promise<ScanResult> {
             text?: string;
             mode?: string;
             provider?: string;
+            words?: { text: string; confidence: number }[];
+            quality?: number | null;
+            visionAssisted?: boolean;
             error?: string;
           };
           if (!parsed.ok) {
@@ -83,6 +111,9 @@ function scanInChild(absPath: string): Promise<ScanResult> {
             text: parsed.text || "",
             mode: parsed.mode || "lines",
             provider: parsed.provider || "tesseract",
+            words: Array.isArray(parsed.words) ? parsed.words : [],
+            quality: parsed.quality ?? null,
+            visionAssisted: Boolean(parsed.visionAssisted),
           });
           return;
         } catch {
@@ -109,6 +140,9 @@ function runMandatoryPolicyCheck(input: {
   rel: string;
   employeeId: string;
   ocrText: string;
+  ocrWords?: { text: string; confidence: number }[];
+  ocrQuality?: number | null;
+  visionAssisted?: boolean;
 }) {
   if (!input.employeeId) return;
   void enforcePolicyAfterOcr({
@@ -116,6 +150,9 @@ function runMandatoryPolicyCheck(input: {
     relativePath: input.rel,
     employeeId: input.employeeId,
     ocrText: input.ocrText || "",
+    ocrWords: input.ocrWords || [],
+    ocrQuality: input.ocrQuality ?? null,
+    visionAssisted: Boolean(input.visionAssisted),
   }).then((result) => {
     if (!result.ok) {
       console.warn("[image-to-text] policy check failed:", result.error);
@@ -169,13 +206,19 @@ export async function POST(req: NextRequest) {
         abs,
         rel,
         employeeId,
-        ocrText: cached,
+        ocrText: cached.text,
+        ocrWords: cached.words || [],
+        ocrQuality: cached.quality ?? null,
+        visionAssisted: Boolean(cached.visionAssisted),
       });
       return NextResponse.json({
         success: true,
-        text: cached,
+        text: cached.text,
         mode: "lines",
-        provider: "cache",
+        provider: cached.provider || "cache",
+        words: cached.words || [],
+        quality: cached.quality ?? null,
+        visionAssisted: Boolean(cached.visionAssisted),
         note: null,
         fileName: path.basename(abs),
         policyChecked: true,
@@ -184,9 +227,19 @@ export async function POST(req: NextRequest) {
 
     const scanned = await scanInChild(abs);
     const text = scanned.text || "";
+    const words = scanned.words || [];
+    const quality = scanned.quality ?? null;
+    const visionAssisted = Boolean(scanned.visionAssisted);
 
     if (text) {
-      await writeCache(rel, stat.mtimeMs, text);
+      await writeCache(rel, stat.mtimeMs, {
+        text,
+        words,
+        quality,
+        visionAssisted,
+        provider: scanned.provider,
+        scanVersion: SCAN_CACHE_VERSION,
+      });
     }
 
     // Always run — even when OCR text is empty (evaluate returns no_match).
@@ -195,6 +248,9 @@ export async function POST(req: NextRequest) {
       rel,
       employeeId,
       ocrText: text,
+      ocrWords: words,
+      ocrQuality: quality,
+      visionAssisted,
     });
 
     return NextResponse.json({
@@ -202,6 +258,9 @@ export async function POST(req: NextRequest) {
       text,
       mode: scanned.mode,
       provider: scanned.provider,
+      words,
+      quality,
+      visionAssisted,
       note: null,
       fileName: path.basename(abs),
       policyChecked: true,

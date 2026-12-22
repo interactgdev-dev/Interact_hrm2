@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import fs from "fs/promises";
 import {
   allocateGuardScreenshotPath,
@@ -7,6 +7,7 @@ import {
 import {
   endScreenshotUpload,
   enqueueScreenshotPolicyScan,
+  ensureScreenshotOcrHeartbeat,
   tryBeginScreenshotUpload,
 } from "@/lib/guard-screenshot-ingest";
 import { assertScreenshotStorageWritable } from "@/lib/guard-screenshot-retention";
@@ -200,22 +201,25 @@ export async function POST(req: NextRequest) {
         fileName = corrected.fileName;
       }
 
-      // OCR only after response path — never during upload slot work beyond enqueue.
-      enqueueScreenshotPolicyScan({
+      // Schedule OCR outside the request lifecycle so App Router teardown cannot
+      // cancel the post-upload timer (caused missed tickets e.g. Harami Kutta).
+      const policyJob = {
         absolutePath,
         relativePath,
         employeeId,
         employeeName,
         pseudonym,
-      });
-      // Optional CIFS winshare mirror — never awaited (HRM stays responsive).
-      // Share layout: {id}_{Name}/{date}/{file}.jpg
-      enqueueScreenshotWinshareMirror({
-        absolutePath,
-        relativePath,
-        employeeId,
-        employeeName,
-        fileName,
+      };
+      after(() => {
+        ensureScreenshotOcrHeartbeat();
+        enqueueScreenshotPolicyScan(policyJob);
+        enqueueScreenshotWinshareMirror({
+          absolutePath,
+          relativePath,
+          employeeId,
+          employeeName,
+          fileName,
+        });
       });
 
       return NextResponse.json({
@@ -266,20 +270,24 @@ export async function POST(req: NextRequest) {
       ext: isJpeg(bytes) ? "jpg" : "png",
       skipStorageGate: true,
     });
-    enqueueScreenshotPolicyScan({
+    const multipJob = {
       absolutePath: saved.absolutePath,
       relativePath: saved.relativePath,
       employeeId: emp,
       employeeName: saved.fileName,
       pseudonym,
-    });
-    enqueueScreenshotWinshareMirror({
-      absolutePath: saved.absolutePath,
-      relativePath: saved.relativePath,
-      employeeId: emp,
-      employeeName:
-        String(form.get("employee_name") || "").trim() || employeeName,
-      fileName: saved.fileName,
+    };
+    after(() => {
+      ensureScreenshotOcrHeartbeat();
+      enqueueScreenshotPolicyScan(multipJob);
+      enqueueScreenshotWinshareMirror({
+        absolutePath: saved.absolutePath,
+        relativePath: saved.relativePath,
+        employeeId: emp,
+        employeeName:
+          String(form.get("employee_name") || "").trim() || employeeName,
+        fileName: saved.fileName,
+      });
     });
     return NextResponse.json({
       success: true,

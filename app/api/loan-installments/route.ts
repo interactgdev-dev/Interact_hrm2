@@ -28,6 +28,72 @@ function empIdVariants(employeeId: unknown): Array<string | number> {
   return raw ? [raw] : [];
 }
 
+async function appendLeftoverLoanInstallment(opts: {
+  employeeId: string | number;
+  startMonth: string;
+  month: string;
+  amount: number;
+  installmentCount: number;
+}) {
+  const ids = empIdVariants(opts.employeeId);
+  const idPlaceholders = ids.map(() => "?").join(",");
+  try {
+    await pool.query(
+      `UPDATE employee_financial_requests
+       SET installments = ?, updated_at = NOW()
+       WHERE employee_id IN (${idPlaceholders})
+         AND request_type = 'loan'
+         AND status = 'approved'
+         AND start_month = ?`,
+      [opts.installmentCount, ...ids, opts.startMonth],
+    );
+  } catch {
+    /* request row optional for legacy loans */
+  }
+  try {
+    const [loanRows]: any = await pool.query(
+      `SELECT id, installment_count
+       FROM employee_loans
+       WHERE employee_id IN (${idPlaceholders})
+         AND start_month = ?
+       ORDER BY id DESC
+       LIMIT 1`,
+      [...ids, opts.startMonth],
+    );
+    const loan = Array.isArray(loanRows) ? loanRows[0] : null;
+    if (!loan?.id) return;
+    await pool.query(
+      `UPDATE employee_loans
+       SET installment_count = ?, status = 'active', updated_at = NOW()
+       WHERE id = ?`,
+      [opts.installmentCount, loan.id],
+    );
+    const [existing]: any = await pool.query(
+      `SELECT id FROM employee_loan_installments
+       WHERE loan_id = ? AND due_month = ?
+       LIMIT 1`,
+      [loan.id, opts.month],
+    );
+    if (Array.isArray(existing) && existing.length) {
+      await pool.query(
+        `UPDATE employee_loan_installments
+         SET payable_amount = ?, original_amount = ?, status = 'pending', updated_at = NOW()
+         WHERE id = ?`,
+        [opts.amount, opts.amount, existing[0].id],
+      );
+      return;
+    }
+    await pool.query(
+      `INSERT INTO employee_loan_installments
+         (loan_id, installment_no, due_month, original_amount, payable_amount, paid_amount, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 0, 'pending', NOW(), NOW())`,
+      [loan.id, opts.installmentCount, opts.month, opts.amount, opts.amount],
+    );
+  } catch {
+    /* history tables optional */
+  }
+}
+
 // GET: Fetch all loan installments (includes payable_this_month)
 export async function GET(req: NextRequest) {
   try {
@@ -133,6 +199,12 @@ export async function PATCH(req: NextRequest) {
     let current: any = null;
     let newPayable: number | null = null;
     const syncedFuture: Array<{ month: string; payable: number }> = [];
+    let leftoverInstallment: {
+      month: string;
+      amount: number;
+      startMonth: string;
+      installmentCount: number;
+    } | null = null;
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
@@ -238,7 +310,11 @@ export async function PATCH(req: NextRequest) {
               allocated += amt;
             }
             const remaining = round2(Math.max(0, totalLoan - allocated));
-            const futureRows = block.filter((_: any, i: number) => i > idx && String(block[i].status || "").toLowerCase() === "pending");
+            const futureRows = block.filter((_: any, i: number) => {
+              if (i <= idx) return false;
+              const st = String(block[i].status || "").toLowerCase();
+              return st === "pending" || st === "stop" || st === "stopped";
+            });
             const count = futureRows.length;
 
             if (count > 0 && remaining >= 0) {
@@ -259,6 +335,39 @@ export async function PATCH(req: NextRequest) {
                   payable: nextVal,
                 });
               }
+            } else if (count === 0 && remaining > 0) {
+              // Last installment was reduced (e.g. 25 → 20). Keep the unpaid
+              // remainder on a new next-month installment so the full loan clears.
+              const lastMonth = String(block[block.length - 1]?.month || month);
+              const extraMonth = nextMonth(lastMonth);
+              const extraAmount = remaining;
+              const already = allRows.some(
+                (r: any) => String(r.month) === extraMonth,
+              );
+              if (already) {
+                await conn.query(
+                  `UPDATE loan_installments
+                   SET payable_this_month = COALESCE(payable_this_month, original_amount, 0) + ?,
+                       updated_at = NOW()
+                   WHERE employee_id IN (${idPlaceholders}) AND month = ?`,
+                  [extraAmount, ...ids, extraMonth],
+                );
+              } else {
+                const empIdNum = Number(employee_id);
+                const empVal = Number.isFinite(empIdNum) ? empIdNum : employee_id;
+                await conn.query(
+                  `INSERT INTO loan_installments
+                   (employee_id, month, original_amount, paid_amount, payable_this_month, status, created_at, updated_at)
+                   VALUES (?, ?, ?, 0, ?, 'pending', NOW(), NOW())`,
+                  [empVal, extraMonth, 0, extraAmount],
+                );
+              }
+              leftoverInstallment = {
+                month: extraMonth,
+                amount: extraAmount,
+                startMonth: String(block[0]?.month || month),
+                installmentCount: already ? block.length : block.length + 1,
+              };
             }
           }
         }
@@ -296,8 +405,20 @@ export async function PATCH(req: NextRequest) {
         payable: f.payable,
       });
     }
+    if (leftoverInstallment) {
+      await appendLeftoverLoanInstallment({
+        employeeId: employee_id,
+        startMonth: leftoverInstallment.startMonth,
+        month: leftoverInstallment.month,
+        amount: leftoverInstallment.amount,
+        installmentCount: leftoverInstallment.installmentCount,
+      });
+    }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({
+      success: true,
+      leftover_installment: leftoverInstallment,
+    });
   } catch (err) {
     return NextResponse.json(
       { success: false, error: (err as Error).message },

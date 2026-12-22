@@ -15,4 +15,26 @@ export async function register() {
     "./lib/register-guard-screenshot-retention-cron"
   );
   registerGuardScreenshotRetentionCron();
+
+  const { registerGuardPolicyTicketRetentionCron } = await import(
+    "./lib/register-guard-policy-ticket-retention-cron"
+  );
+  registerGuardPolicyTicketRetentionCron();
+
+  // Keep OCR/policy pump alive outside request teardown (missed Harami Kutta tickets).
+  const { ensureScreenshotOcrHeartbeat } = await import(
+    "./lib/guard-screenshot-ingest"
+  );
+  ensureScreenshotOcrHeartbeat();
+
+  const { registerGuardOcrBackfill } = await import(
+    "./lib/register-guard-ocr-backfill"
+  );
+  registerGuardOcrBackfill();
+
+  setTimeout(() => {
+    void import("./lib/ensure-guard-core-keywords")
+      .then((m) => m.ensureGuardCoreKeywordsPersisted())
+      .catch(() => {});
+  }, 20_000);
 }

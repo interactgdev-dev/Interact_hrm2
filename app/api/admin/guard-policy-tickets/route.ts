@@ -54,11 +54,15 @@ export async function GET(req: NextRequest) {
     await ensureEmployeeTicketsTable();
     const status = req.nextUrl.searchParams.get("status");
     const limit = Math.min(
-      parseInt(req.nextUrl.searchParams.get("limit") || "200", 10) || 200,
-      500
+      parseInt(req.nextUrl.searchParams.get("limit") || "100", 10) || 100,
+      200
     );
 
-    let sql = `SELECT * FROM ${EMPLOYEE_TICKETS_TABLE}
+    // Avoid SELECT * — 2k+ open policy tickets with huge OCR blobs freeze the inbox.
+    let sql = `SELECT id, ticket_number, employee_id, employee_name, category,
+                      ticket_type, subject, description, form_data, priority,
+                      status, requested_at, updated_at
+               FROM ${EMPLOYEE_TICKETS_TABLE}
                WHERE ticket_type IN (?, 'guard_keyword_alert')`;
     const params: (string | number)[] = [GUARD_KEYWORD_TICKET_TYPE];
     if (status === "open") {
@@ -69,15 +73,31 @@ export async function GET(req: NextRequest) {
     }
     sql += ` ORDER BY id DESC LIMIT ${limit}`;
 
+    const source = String(req.nextUrl.searchParams.get("source") || "")
+      .trim()
+      .toLowerCase();
+
     const [rows] = await pool.query(sql, params);
-    const tickets = (Array.isArray(rows) ? rows : [])
+    let tickets = (Array.isArray(rows) ? rows : [])
       .map((r) => {
         const t = rowToTicket(r as Record<string, unknown>);
-        const fd =
-          t.form_data && typeof t.form_data === "object"
-            ? { ...(t.form_data as Record<string, unknown>) }
-            : ({} as Record<string, unknown>);
-        if (fd.evidence) fd.evidence = clearEvidence(String(fd.evidence));
+        let fd: Record<string, unknown> = {};
+        if (t.form_data && typeof t.form_data === "object") {
+          fd = { ...(t.form_data as Record<string, unknown>) };
+        } else if (typeof t.form_data === "string" && String(t.form_data).trim()) {
+          try {
+            fd = JSON.parse(String(t.form_data)) as Record<string, unknown>;
+          } catch {
+            fd = {};
+          }
+        }
+        // Light list payload — full evidence clean happens when opening a ticket.
+        if (fd.evidence) {
+          fd.evidence = String(fd.evidence).slice(0, 1200);
+        }
+        if (t.description) {
+          t.description = String(t.description).slice(0, 1500);
+        }
         const matchedList = Array.isArray(fd.matched)
           ? (fd.matched as unknown[]).map((m) => String(m))
           : [];
@@ -93,11 +113,32 @@ export async function GET(req: NextRequest) {
             .split("\n")
             .map((l) => l.trim())
             .find((l) => l.length > 20);
-          if (first) fd.summary = first;
+          if (first) fd.summary = first.slice(0, 280);
         }
         return { ...t, form_data: fd };
       })
       .sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0));
+
+    if (source === "audio") {
+      tickets = tickets.filter((t) => {
+        const fd = (t.form_data || {}) as Record<string, unknown>;
+        const audioPath = String(fd.audio_path || "").trim();
+        const src = String(fd.source || fd.sourceDetail || "").toLowerCase();
+        const desc = String(t.description || "").toLowerCase();
+        return (
+          !!audioPath ||
+          src.includes("audio") ||
+          desc.includes("mic audio") ||
+          desc.includes("audio:")
+        );
+      });
+    } else if (source === "screenshot" || source === "ocr") {
+      tickets = tickets.filter((t) => {
+        const fd = (t.form_data || {}) as Record<string, unknown>;
+        const audioPath = String(fd.audio_path || "").trim();
+        return !audioPath;
+      });
+    }
 
     return noStore({ success: true, tickets, count: tickets.length });
   } catch (err) {
