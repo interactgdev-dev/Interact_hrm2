@@ -89,12 +89,7 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     group: "attendance",
   },
   // Manage Attendance tab hidden on production (page route kept for direct URL if needed).
-  {
-    permission: "attendance.breaks.manage",
-    name: "Manage Breaks",
-    path: "/employee-dashboard/manage-breaks",
-    group: "attendance",
-  },
+  // Manage Breaks page hidden on production for every role, including HR and CEO.
   {
     permission: "attendance.monthly.view",
     name: "Monthly Attendance",
@@ -353,7 +348,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/manage-leaves": "/employee-dashboard/manage-leaves?tab=requests",
   "/admin/monthly-attendance": "/employee-dashboard/monthly-attendance",
   "/admin/manage-attendance": "/employee-dashboard/manage-attendance",
-  "/admin/manage-breaks": "/employee-dashboard/manage-breaks",
+  "/admin/manage-breaks": "/employee-dashboard",
   "/admin/monthly-payroll": "/employee-dashboard/monthly-payroll",
   "/admin/commissions": "/employee-dashboard/commissions",
   "/admin/loan": "/employee-dashboard/loan-advance",

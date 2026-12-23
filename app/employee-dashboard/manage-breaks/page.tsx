@@ -1,7 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import ManageBreaksPage from "../../admin/manage-breaks/page";
-
-export default function EmployeeManageBreaksPage() {
-  return <ManageBreaksPage />;
+export default function EmployeeManageBreaksHiddenPage() {
+  redirect("/employee-dashboard");
 }
