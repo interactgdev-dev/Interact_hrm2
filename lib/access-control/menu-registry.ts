@@ -235,6 +235,12 @@ export const ACCESS_MENU_REGISTRY: AccessMenuItem[] = [
     group: "people",
   },
   {
+    permission: "people.files.view",
+    name: "Employee Documents",
+    path: "/employee-dashboard/employee-document-checklist",
+    group: "people",
+  },
+  {
     permission: "people.appraisals.view",
     name: "Pending Appraisals",
     path: "/employee-dashboard/pending-appraisals",
@@ -361,6 +367,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/employee-list": "/employee-dashboard/employee-list",
   "/admin/employee-credentials": "/employee-dashboard/employee-credentials",
   "/admin/employee-files": "/employee-dashboard/employee-files",
+  "/admin/employee-document-checklist": "/employee-dashboard/employee-document-checklist",
   "/admin/face-enrollment": "/employee-dashboard/face-enrollment",
   "/admin/pending-appraisals": "/employee-dashboard/pending-appraisals",
   "/admin/formats-library": "/employee-dashboard/formats-library",
@@ -404,6 +411,8 @@ export function allowedPathsFromPermissions(permissions: string[]): Set<string> 
   }
   paths.add("/employee-dashboard");
   paths.add("/employee-dashboard/my-info");
+  paths.add("/employee-dashboard/my-documents");
+  paths.add("/employee-dashboard/inbox");
   paths.add("/employee-dashboard/my-team");
   paths.add("/employee-dashboard/leave-ledger");
   paths.add("/employee-dashboard/loan-advance");

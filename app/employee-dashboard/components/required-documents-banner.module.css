@@ -1,0 +1,21 @@
+.banner {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #f3c7c3;
+  border-radius: 12px;
+  background: #fbeceb;
+  color: #9b2c24;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.banner strong {
+  color: #1f3a5f;
+  white-space: nowrap;
+}

@@ -39,6 +39,7 @@ export const HR_DEPARTMENT_DEFAULT_PERMISSIONS: string[] = [
   "payroll.claims",
   "payroll.financial_history",
   "people.employee_list.view",
+  "people.files.view",
   "portal.tickets.create",
   "portal.my_info.view",
 ];

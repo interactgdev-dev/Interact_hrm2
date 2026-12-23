@@ -507,6 +507,7 @@ const HR_ROLE_OPS = [
   "payroll.claims",
   "payroll.financial_history",
   "ops.tickets.view",
+  "people.files.view",
 ];
 for (const roleId of ["hr_manager", "hr_coordinator", "team_lead_hr"]) {
   const set = DEFAULT_PERMISSIONS[roleId];

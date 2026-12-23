@@ -78,6 +78,11 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     }
 
     const inline = action === "preview";
+    const isHr = searchParams.get("isHr") === "1";
+    const employeeIdParam = searchParams.get("employeeId");
+    if (!isHr && employeeIdParam && Number(employeeIdParam) !== Number(doc.employee_id)) {
+      return NextResponse.json({ success: false, error: "Not allowed" }, { status: 403 });
+    }
     const isFormSubmission = doc.source_type === "form_submission" && doc.assignment_id;
 
     if (isFormSubmission && !inline) {

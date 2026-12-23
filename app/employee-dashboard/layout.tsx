@@ -29,6 +29,7 @@ import {
   FaFileAlt,
   FaEdit,
   FaKey,
+  FaIdCard,
   FaLock,
   FaUnlock,
 } from "react-icons/fa";
@@ -39,6 +40,7 @@ import empStyles from "./emp-shell.module.css";
 import { fetchShellBranding } from "../shell-branding-api";
 import { EmployeeAvatar } from "../components/EmployeeAvatar";
 import { EmployeeProfileMenu } from "./components/EmployeeProfileMenu";
+import { NotificationBell } from "./components/NotificationBell";
 import { MedicalPackageBadge } from "./components/MedicalPackageBadge";
 import { InteractGlobeLogo } from "./components/InteractGlobeLogo";
 import { syncInteractGuardBind } from "./sync-interact-guard";
@@ -164,11 +166,13 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v8";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v9";
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
   { name: "My Info", path: "/employee-dashboard/my-info", icon: <FaUser /> },
+  { name: "My Documents", path: "/employee-dashboard/my-documents", icon: <FaIdCard /> },
+  { name: "Inbox", path: "/employee-dashboard/inbox", icon: <FaInbox /> },
   { name: "My Team", path: "/employee-dashboard/my-team", icon: <FaUsers /> },
   { name: "Leave Ledger", path: "/employee-dashboard/leave-ledger", icon: <FaFileAlt /> },
   { name: "Loan & Advance", path: "/employee-dashboard/loan-advance", icon: <FaHandshake /> },
@@ -252,6 +256,8 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("financial")) return <FaLandmark />;
   if (path.includes("system-control")) return <FaCog />;
   if (path.includes("credential") || path.includes("face-enrollment")) return <FaKey />;
+  if (path.includes("my-documents") || name.includes("My Documents")) return <FaIdCard />;
+  if (path.endsWith("/inbox") || name === "Inbox") return <FaInbox />;
   if (path.includes("files") || path.includes("formats")) return <FaFileAlt />;
   if (path.includes("employee-list") || path.includes("add-employee") || path.includes("departments")) {
     return <FaUsers />;
@@ -267,6 +273,8 @@ const PREFETCH_PATHS = [
   "/employee-dashboard",
   "/employee-dashboard/my-team",
   "/employee-dashboard/my-info",
+  "/employee-dashboard/my-documents",
+  "/employee-dashboard/inbox",
   "/employee-dashboard/leave-ledger",
   "/employee-dashboard/generate-ticket",
   "/employee-dashboard/my-tickets",
@@ -279,6 +287,7 @@ const PREFETCH_PATHS = [
   "/employee-dashboard/employee-list",
   "/employee-dashboard/formats-library",
   "/employee-dashboard/employee-files",
+  "/employee-dashboard/employee-document-checklist",
 ];
 
 function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
@@ -550,6 +559,8 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
     const rest = accessTabs.filter(
       (t) =>
         t.path !== "/employee-dashboard/my-team" &&
+        t.path !== "/employee-dashboard/my-documents" &&
+        t.path !== "/employee-dashboard/inbox" &&
         t.path !== "/employee-dashboard/tickets" &&
         t.path !== "/employee-dashboard/generate-ticket" &&
         t.path !== "/employee-dashboard/leave-ledger" &&
@@ -559,13 +570,15 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
         t.path !== "/employee-dashboard/advance" &&
         t.path !== "/employee-dashboard/employee-financial-history",
     );
-    const [home, myInfo, myTeam, leaveLedger, loanAdvance, myTicketInbox, ...tail] =
+    const [home, myInfo, myDocuments, inbox, myTeam, leaveLedger, loanAdvance, myTicketInbox, ...tail] =
       BASE_EMPLOYEE_TABS;
-    // Home → My Info → My Team → Leave Ledger → Loan & Advance → My Ticket Inbox → Ticket Inbox (HR) → …
+    // Home → My Info → My Documents → Inbox → My Team → Leave Ledger → Loan & Advance → My Ticket Inbox → Ticket Inbox (HR) → …
     // Leave apply lives inside Leave Ledger (Overview / Apply / Requests) — no separate Generate Ticket tab.
     return [
       home,
       myInfo,
+      myDocuments,
+      inbox,
       myTeam,
       leaveLedger,
       loanAdvance,
@@ -773,6 +786,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
 
                 <div className={empStyles.heroRight}>
                   <HeroSearch />
+                  <NotificationBell employeeId={employeeId} />
                   <EmployeeProfileMenu
                     employeeId={employeeId}
                     onAvatarUpdated={(dataUrl) => setEmployeeAvatar(dataUrl)}
@@ -800,6 +814,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
               />
               <span>{employeeName || "Employee"}</span>
               <MedicalPackageBadge packageId={medicalPackage} size="sm" />
+              <NotificationBell employeeId={employeeId} />
               <EmployeeProfileMenu
                 employeeId={employeeId}
                 onAvatarUpdated={(dataUrl) => setEmployeeAvatar(dataUrl)}
