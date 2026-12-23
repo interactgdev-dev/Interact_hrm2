@@ -2,7 +2,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { FaEye, FaEyeSlash } from "react-icons/fa";
+import {
+  FaArrowRight,
+  FaIdCard,
+  FaLock,
+} from "react-icons/fa";
 import { persistSavedLogin } from "@/lib/saved-login-client";
 import {
   markAdminPortal,
@@ -14,6 +18,7 @@ import {
 } from "@/lib/employee-login-lookup";
 import styles from "./login.module.css";
 import { AuthLoginCarousel } from "./AuthLoginCarousel";
+import { WaveMesh } from "./WaveMesh";
 
 type CarouselSlideDto = { id: number; url: string };
 type CarouselSettingsDto = {
@@ -163,142 +168,136 @@ export default function LoginPage() {
   };
 
   return (
-    <div className={styles.splitWrap}>
-      <section className={styles.leftPanel}>
-        <a
-          className={styles.topLogo}
-          href="https://interactglobals.com/"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            src="/logo1.png"
-            alt="Interact Global"
-            width={120}
-            height={96}
-            className={styles.topLogoImg}
-            priority
-          />
+    <div className={styles.authStage}>
+      <AuthLoginCarousel
+        images={carouselImages}
+        includeBrandSlide={carouselSettings.includeBrandSlide}
+        enabled={carouselSettings.enabled}
+        intervalMs={carouselSettings.intervalMs}
+        animation={carouselSettings.animation}
+        showControls
+        brand={<WaveMesh />}
+      />
+
+      <section className={styles.heroPane}>
+        <h2>
+          Empowering global BPO operations
+          <br />
+          in a connected workspace.
+        </h2>
+        <p>
+          The unified internal workforce platform for
+          <br />
+          Interact Global teams worldwide.
+        </p>
+        <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
+          LEARN MORE <FaArrowRight aria-hidden />
         </a>
-        <AuthLoginCarousel
-          images={carouselImages}
-          includeBrandSlide={carouselSettings.includeBrandSlide}
-          enabled={carouselSettings.enabled}
-          intervalMs={carouselSettings.intervalMs}
-          animation={carouselSettings.animation}
-          brand={
-            <>
-              <div className={styles.brandLockup}>
-                <span className={styles.kicker}>WELCOME TO</span>
-                <h1 className={styles.brandTitle}>
-                  <span className={styles.shimmer}>INTERACT GLOBAL</span>
-                </h1>
-                <h2 className={styles.brandSub}>HRM PLATFORM</h2>
-              </div>
-
-              <p className={styles.brandText}>
-                Your day, your team, your records — in one calm workspace.
-              </p>
-
-              <div className={styles.wordStrip} aria-label="What you can manage">
-                <span>Attendance</span>
-                <span className={styles.dot} aria-hidden />
-                <span>Leave</span>
-                <span className={styles.dot} aria-hidden />
-                <span>Payroll</span>
-                <span className={styles.dot} aria-hidden />
-                <span>My Team</span>
-              </div>
-
-              <p className={styles.heroFoot}>Sign in on the right to continue.</p>
-            </>
-          }
-        />
       </section>
 
-      <section className={styles.rightPanel}>
-        <div className={styles.formWrap}>
-          <div className={styles.loginCard}>
-            <div className={styles.logoWrap}>
-              <Image
-                src="/logo1.png"
-                alt="Interact Global"
-                width={110}
-                height={90}
-                className={styles.logoImage}
-                priority
-              />
-            </div>
-            <h3 className={styles.formTitle}>Sign in to continue</h3>
-            <p className={styles.formSubtitle}>
-              Enter your credentials to access the HRM workspace
-            </p>
-
-            <div className={styles.formRow}>
-              <form className={styles.form} onSubmit={handleSubmit} method="post" autoComplete="on">
-                <input
-                  type="text"
-                  name="username"
-                  autoComplete="username"
-                  placeholder="Email, username, or employee ID"
-                  className={styles.input}
-                  value={loginId}
-                  onChange={(e) => setLoginId(e.target.value)}
-                  required
-                />
-                <div className={styles.passwordBlock}>
-                  <div className={styles.passwordWrapper}>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      name="password"
-                      autoComplete="current-password"
-                      placeholder="Password"
-                      className={styles.input}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                    />
-                    <button
-                      type="button"
-                      className={styles.togglePasswordBtn}
-                      onClick={() => setShowPassword(!showPassword)}
-                      aria-label="Toggle password visibility"
-                    >
-                      {showPassword ? <FaEyeSlash /> : <FaEye />}
-                    </button>
-                  </div>
-                </div>
-                <div className={styles.rowBetween}>
-                  <label className={styles.remember}>
-                    <input
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                    />
-                    Remember me
-                  </label>
-                  <a
-                    className={styles.linkBtn}
-                    onClick={() => router.push("/auth/forgot-password")}
-                  >
-                    Forgot password?
-                  </a>
-                </div>
-                <button type="submit" className={styles.button} disabled={loading}>
-                  {loading ? "Logging in..." : "Login"}
-                </button>
-              </form>
-            </div>
-
-            {error && <div className={styles.error}>{error}</div>}
+      <section className={styles.loginPane}>
+        <div className={styles.loginCard}>
+          <div className={styles.cardBrand}>
+            <Image
+              src="/interact-globe-logo.png"
+              alt=""
+              width={46}
+              height={46}
+              className={styles.cardBrandImg}
+              priority
+            />
+            <span className={styles.cardBrandText}>
+              <strong>interact global</strong>
+              <em>HRM PLATFORM</em>
+            </span>
           </div>
 
-          <div className={styles.rightFooter}>
-            Powered by{" "}
-            <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
-              Interact Global
-            </a>
-            <em> v1.0</em>
+          <span className={styles.accessBadge}>
+            <FaLock aria-hidden />
+            INTERNAL ACCESS ONLY
+          </span>
+          <h1 className={styles.formTitle}>Sign In</h1>
+
+          <form className={styles.form} onSubmit={handleSubmit} method="post" autoComplete="on">
+            <label className={styles.fieldLabel} htmlFor="hrm-login-id">
+              Work Email or Employee ID
+            </label>
+            <div className={styles.inputWrap}>
+              <span className={styles.inputIconLeft} aria-hidden>
+                <FaIdCard />
+              </span>
+              <input
+                id="hrm-login-id"
+                type="text"
+                name="username"
+                autoComplete="username"
+                placeholder="e.g., name@interactglobal.com or IG-XXXXX"
+                className={`${styles.input} ${styles.inputWithLeftIcon}`}
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+                required
+              />
+            </div>
+
+            <label className={styles.fieldLabel} htmlFor="hrm-login-password">
+              Password
+            </label>
+            <div className={styles.passwordWrapper}>
+              <span className={styles.inputIconLeft} aria-hidden>
+                <FaLock />
+              </span>
+              <input
+                id="hrm-login-password"
+                type={showPassword ? "text" : "password"}
+                name="password"
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                className={`${styles.input} ${styles.inputWithLeftIcon} ${styles.inputWithShow}`}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className={styles.togglePasswordBtn}
+                onClick={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+
+            <div className={styles.rowBetween}>
+              <label className={styles.remember}>
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                />
+                Remember me
+              </label>
+              <a
+                className={styles.linkBtn}
+                onClick={() => router.push("/auth/forgot-password")}
+              >
+                Forgot Password?
+              </a>
+            </div>
+
+            <button type="submit" className={styles.button} disabled={loading}>
+              {loading ? "SIGNING IN..." : "SIGN IN"}
+            </button>
+          </form>
+
+          {error && <div className={styles.error}>{error}</div>}
+
+          <div className={styles.cardFoot}>
+            <p>Authorized personnel only.</p>
+            <p>
+              Need help?{" "}
+              <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
+                Contact HRM Support
+              </a>
+            </p>
           </div>
         </div>
       </section>

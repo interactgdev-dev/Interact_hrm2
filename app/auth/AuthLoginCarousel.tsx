@@ -17,6 +17,7 @@ type Props = {
   intervalMs: number;
   animation: CarouselAnimation;
   brand: React.ReactNode;
+  showControls?: boolean;
 };
 
 type Frame =
@@ -79,6 +80,7 @@ export function AuthLoginCarousel({
   intervalMs,
   animation,
   brand,
+  showControls = false,
 }: Props) {
   const frames = React.useMemo(
     () => buildFrames(images, includeBrandSlide),
@@ -102,6 +104,8 @@ export function AuthLoginCarousel({
   }, [enabled, frames.length, intervalMs, paused]);
 
   const safeIndex = frames.length ? index % frames.length : 0;
+  const total = Math.max(frames.length, 1);
+  const label = `${String(safeIndex + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`;
 
   return (
     <div
@@ -151,6 +155,25 @@ export function AuthLoginCarousel({
           </div>
         );
       })}
+      {showControls && frames.length > 0 && (
+        <div className={styles.carouselControls}>
+          <button
+            type="button"
+            aria-label="Previous slide"
+            onClick={() => setIndex((i) => (i - 1 + frames.length) % frames.length)}
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            aria-label="Next slide"
+            onClick={() => setIndex((i) => (i + 1) % frames.length)}
+          >
+            ›
+          </button>
+          <span>{label}</span>
+        </div>
+      )}
     </div>
   );
 }
