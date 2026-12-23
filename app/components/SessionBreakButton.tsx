@@ -92,10 +92,12 @@ export function SessionBreakButton({
         runWithVerify(config.startAction, (token) => handleStart(token));
       } else {
         toastError(data.error || `Failed to start ${config.shortLabel.toLowerCase()}`);
+        await Promise.resolve(onBreakStateChanged());
       }
     } catch (err) {
       console.error(err);
       toastError(`Error starting ${config.shortLabel.toLowerCase()}`);
+      await Promise.resolve(onBreakStateChanged());
     } finally {
       setActionPending(false);
     }
@@ -136,12 +138,14 @@ export function SessionBreakButton({
         breakEndAtRef.current = null;
         resumeBreakTimerAfterVerify();
         toastError(data.error || `Failed to end ${config.shortLabel.toLowerCase()}`);
+        await Promise.resolve(onBreakStateChanged());
       }
     } catch (err) {
       console.error(err);
       breakEndAtRef.current = null;
       resumeBreakTimerAfterVerify();
       toastError(`Error ending ${config.shortLabel.toLowerCase()}`);
+      await Promise.resolve(onBreakStateChanged());
     } finally {
       setActionPending(false);
     }

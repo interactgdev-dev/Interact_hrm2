@@ -698,9 +698,23 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
         runWithVerify("break_start", (token) => handleBreakStart(token));
       } else {
         toastError(data.error || "Failed to start break.");
+        await forceSyncBreakState(
+          employeeId,
+          setIsOnBreak,
+          setBreakTimer,
+          setLoadingBreak,
+          setBreakIntervalId
+        );
       }
     } catch (error) {
       toastError("Error starting break.");
+      await forceSyncBreakState(
+        employeeId,
+        setIsOnBreak,
+        setBreakTimer,
+        setLoadingBreak,
+        setBreakIntervalId
+      );
     } finally {
       setBreakActionPending(false);
     }
@@ -741,11 +755,25 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
         breakEndAtRef.current = null;
         resumeBreakTimerAfterVerify();
         toastError(data.error || "Failed to end break.");
+        await forceSyncBreakState(
+          employeeId,
+          setIsOnBreak,
+          setBreakTimer,
+          setLoadingBreak,
+          setBreakIntervalId
+        );
       }
     } catch (error) {
       breakEndAtRef.current = null;
       resumeBreakTimerAfterVerify();
       toastError("Error ending break.");
+      await forceSyncBreakState(
+        employeeId,
+        setIsOnBreak,
+        setBreakTimer,
+        setLoadingBreak,
+        setBreakIntervalId
+      );
     } finally {
       setBreakActionPending(false);
     }
@@ -905,7 +933,10 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
                 ? () => runWithVerify("break_end", (token) => handleBreakEnd(token))
                 : () => runWithVerify("break_start", (token) => handleBreakStart(token))
             }
-            disabled={isPrayerOn || refreshmentWidget.isOn || meetingWidget.isOn || breakActionPending}
+            disabled={
+              breakActionPending ||
+              (!isOnBreak && (isPrayerOn || refreshmentWidget.isOn || meetingWidget.isOn))
+            }
             className={isSlack ? `${slackStyles.btn} ${isOnBreak ? slackStyles.btnBreakEnd : slackStyles.btnBreak}` : undefined}
             style={isSlack ? undefined : {
               background: isOnBreak ? "#e74c3c" : "#e67e22",
@@ -915,8 +946,16 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
               padding: "8px 18px",
               fontSize: "1rem",
               fontWeight: 600,
-              cursor: isPrayerOn || refreshmentWidget.isOn || meetingWidget.isOn || breakActionPending ? "not-allowed" : "pointer",
-              opacity: isPrayerOn || refreshmentWidget.isOn || meetingWidget.isOn || breakActionPending ? 0.6 : 1,
+              cursor:
+                breakActionPending ||
+                (!isOnBreak && (isPrayerOn || refreshmentWidget.isOn || meetingWidget.isOn))
+                  ? "not-allowed"
+                  : "pointer",
+              opacity:
+                breakActionPending ||
+                (!isOnBreak && (isPrayerOn || refreshmentWidget.isOn || meetingWidget.isOn))
+                  ? 0.6
+                  : 1,
               boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
               transition: "background 0.2s"
             }}
@@ -955,7 +994,7 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
           resumePrayerTimerAfterVerify={resumePrayerTimerAfterVerify}
           resetPrayerPauseState={resetPrayerPauseState}
           onPrayerStateChanged={syncPrayerBreakFromServer}
-          disabled={isOnBreak || refreshmentWidget.isOn || meetingWidget.isOn}
+          disabled={!isPrayerOn && (isOnBreak || refreshmentWidget.isOn || meetingWidget.isOn)}
           runWithVerify={runWithVerify}
           bioStatusLoading={false}
           onClearServerPrayerInterval={() => clearPrayerBreakSyncInterval(employeeId)}
@@ -979,7 +1018,7 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
           resetBreakPauseState={refreshmentWidget.resetBreakPauseState}
           onBreakStateChanged={refreshmentWidget.syncFromServer}
           notifyDataChanged={notifyRefreshmentDataChanged}
-          disabled={isOnBreak || isPrayerOn || meetingWidget.isOn}
+          disabled={!refreshmentWidget.isOn && (isOnBreak || isPrayerOn || meetingWidget.isOn)}
           runWithVerify={runWithVerify}
           bioStatusLoading={false}
           onClearServerBreakInterval={refreshmentWidget.clearServerInterval}
@@ -1003,7 +1042,7 @@ export const ClockBreakPrayerWidget = React.memo(function ClockBreakPrayerWidget
           resetBreakPauseState={meetingWidget.resetBreakPauseState}
           onBreakStateChanged={meetingWidget.syncFromServer}
           notifyDataChanged={notifyMeetingDataChanged}
-          disabled={isOnBreak || isPrayerOn || refreshmentWidget.isOn}
+          disabled={!meetingWidget.isOn && (isOnBreak || isPrayerOn || refreshmentWidget.isOn)}
           runWithVerify={runWithVerify}
           bioStatusLoading={false}
           onClearServerBreakInterval={meetingWidget.clearServerInterval}

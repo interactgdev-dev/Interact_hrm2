@@ -1,6 +1,12 @@
 import type { Document } from "mongodb";
 import { getMongoDb } from "./mongo";
 import {
+  mongoAnyOpenBreak,
+  mongoCountOpenBreaks,
+  openBreakMessage,
+  withEmployeeBreakLock,
+} from "./employee-break-guard";
+import {
   calendarDay,
   employeeDisplayName,
   employeeIdValues,
@@ -21,7 +27,35 @@ type ListOpts = {
   date?: string | null;
   fromDate?: string | null;
   toDate?: string | null;
+  openOnly?: boolean;
 };
+
+function openEndFilter(endField: string) {
+  return {
+    $or: [{ [endField]: null }, { [endField]: { $exists: false } }, { [endField]: "" }],
+  };
+}
+
+async function rejectIfAnyBreakOpen(
+  employeeId: string | number,
+): Promise<{ ok: false; error: string } | null> {
+  const active = await mongoAnyOpenBreak(employeeId);
+  if (!active.open) return null;
+  return { ok: false, error: openBreakMessage(active.breakType) };
+}
+
+async function undoIfMultipleOpen(
+  collection: string,
+  insertedId: unknown,
+  employeeId: string | number,
+): Promise<{ ok: false; error: string } | null> {
+  const openCount = await mongoCountOpenBreaks(employeeId);
+  if (openCount <= 1) return null;
+  const db = await getMongoDb();
+  await db.collection(collection).deleteOne({ id: insertedId });
+  const active = await mongoAnyOpenBreak(employeeId);
+  return { ok: false, error: openBreakMessage(active.breakType) };
+}
 
 function pickAttendanceSession(
   rows: Document[],
@@ -104,9 +138,13 @@ export async function mongoListBreaks(opts: ListOpts) {
   const to = opts.date || opts.toDate;
   // Date range must be in the query: imported rows are BSON Date, new rows are
   // SQL strings. Sorting mixed types + limit(8000) dropped today's breaks from admin lists.
-  if (from && to) Object.assign(filter, flexibleDayRangeFilter(from, to, ["date", "break_start"]));
+  if (opts.openOnly) {
+    Object.assign(filter, openEndFilter("break_end"));
+  } else if (from && to) {
+    Object.assign(filter, flexibleDayRangeFilter(from, to, ["date", "break_start"]));
+  }
   let rows = await db.collection("breaks").find(filter).sort({ id: -1 }).limit(8000).toArray();
-  if (from && to) {
+  if (!opts.openOnly && from && to) {
     rows = rows.filter((row) => inCalendarRange(from, to, row.date, row.break_start));
   }
   const enriched = await enrichBreakRows(rows, "break_start");
@@ -124,11 +162,13 @@ export async function mongoListPrayerBreaks(opts: ListOpts) {
   if (opts.employeeId) filter.employee_id = { $in: employeeIdValues(opts.employeeId) };
   const from = opts.date || opts.fromDate;
   const to = opts.date || opts.toDate;
-  if (from && to) {
+  if (opts.openOnly) {
+    Object.assign(filter, openEndFilter("prayer_break_end"));
+  } else if (from && to) {
     Object.assign(filter, flexibleDayRangeFilter(from, to, ["date", "prayer_break_start"]));
   }
   let rows = await db.collection("prayer_breaks").find(filter).sort({ id: -1 }).limit(8000).toArray();
-  if (from && to) {
+  if (!opts.openOnly && from && to) {
     rows = rows.filter((row) => inCalendarRange(from, to, row.date, row.prayer_break_start));
   }
   const enriched = await enrichBreakRows(rows, "prayer_break_start");
@@ -148,27 +188,46 @@ export async function mongoStartBreak(opts: {
   employeeName?: string | null;
   date: string;
   breakStart: string;
+  breakEnd?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const db = await getMongoDb();
-  const ids = employeeIdValues(opts.employeeId);
-  const open = await db.collection("breaks").findOne({
-    employee_id: { $in: ids },
-    $or: [{ break_end: null }, { break_end: { $exists: false } }, { break_end: "" }],
-  });
-  if (open) return { ok: false, error: "An ongoing lunch break already exists for this employee." };
-  const shift = (await loadEmployeeLookups(ids)).assignments;
-  const sa = pickLatestShift(shift, opts.employeeId, opts.date);
-  await db.collection("breaks").insertOne({
-    id: await mongoNextId("breaks"),
-    employee_id: /^\d+$/.test(String(opts.employeeId)) ? Number(opts.employeeId) : opts.employeeId,
-    employee_name: opts.employeeName || "",
-    shift_assignment_id: sa?.id ?? null,
-    date: opts.date,
-    break_start: formatSqlDateTime(opts.breakStart),
-    break_end: null,
-    break_duration: null,
-  });
-  return { ok: true };
+  const completedEnd = opts.breakEnd ? String(opts.breakEnd) : null;
+  try {
+    return await withEmployeeBreakLock(opts.employeeId, async () => {
+      if (!completedEnd) {
+        const blocked = await rejectIfAnyBreakOpen(opts.employeeId);
+        if (blocked) return blocked;
+      }
+      const db = await getMongoDb();
+      const ids = employeeIdValues(opts.employeeId);
+      const shift = (await loadEmployeeLookups(ids)).assignments;
+      const sa = pickLatestShift(shift, opts.employeeId, opts.date);
+      const id = await mongoNextId("breaks");
+      const startMs = toMs(opts.breakStart);
+      const endMs = completedEnd ? toMs(completedEnd) : null;
+      const duration =
+        completedEnd && startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
+      await db.collection("breaks").insertOne({
+        id,
+        employee_id: /^\d+$/.test(String(opts.employeeId)) ? Number(opts.employeeId) : opts.employeeId,
+        employee_name: opts.employeeName || "",
+        shift_assignment_id: sa?.id ?? null,
+        date: opts.date,
+        break_start: formatSqlDateTime(opts.breakStart),
+        break_end: completedEnd ? formatSqlDateTime(completedEnd) : null,
+        break_duration: duration,
+      });
+      if (!completedEnd) {
+        const raced = await undoIfMultipleOpen("breaks", id, opts.employeeId);
+        if (raced) return raced;
+      }
+      return { ok: true as const };
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === "BREAK_LOCK_BUSY") {
+      return { ok: false, error: "Break action already in progress. Please try again." };
+    }
+    throw err;
+  }
 }
 
 export async function mongoEndBreak(opts: {
@@ -176,21 +235,23 @@ export async function mongoEndBreak(opts: {
   breakEnd: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const db = await getMongoDb();
-  const open = await db.collection("breaks").findOne(
-    {
+  const openRows = await db
+    .collection("breaks")
+    .find({
       employee_id: { $in: employeeIdValues(opts.employeeId) },
-      $or: [{ break_end: null }, { break_end: { $exists: false } }, { break_end: "" }],
-    },
-    { sort: { break_start: -1 } },
-  );
-  if (!open?._id) return { ok: false, error: "No ongoing lunch break found for this employee." };
-  const startMs = toMs(open.break_start);
+      ...openEndFilter("break_end"),
+    })
+    .toArray();
+  if (!openRows.length) return { ok: false, error: "No ongoing lunch break found for this employee." };
   const endMs = toMs(opts.breakEnd);
-  const duration = startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
-  await db.collection("breaks").updateOne(
-    { _id: open._id },
-    { $set: { break_end: formatSqlDateTime(opts.breakEnd), break_duration: duration } },
-  );
+  for (const open of openRows) {
+    const startMs = toMs(open.break_start);
+    const duration = startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
+    await db.collection("breaks").updateOne(
+      { _id: open._id },
+      { $set: { break_end: formatSqlDateTime(opts.breakEnd), break_duration: duration } },
+    );
+  }
   return { ok: true };
 }
 
@@ -224,27 +285,46 @@ export async function mongoStartPrayerBreak(opts: {
   employeeName?: string | null;
   date: string;
   prayerBreakStart: string;
+  prayerBreakEnd?: string | null;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const db = await getMongoDb();
-  const ids = employeeIdValues(opts.employeeId);
-  const open = await db.collection("prayer_breaks").findOne({
-    employee_id: { $in: ids },
-    $or: [{ prayer_break_end: null }, { prayer_break_end: { $exists: false } }, { prayer_break_end: "" }],
-  });
-  if (open) return { ok: false, error: "An ongoing prayer break already exists for this employee." };
-  const shift = (await loadEmployeeLookups(ids)).assignments;
-  const sa = pickLatestShift(shift, opts.employeeId, opts.date);
-  await db.collection("prayer_breaks").insertOne({
-    id: await mongoNextId("prayer_breaks"),
-    employee_id: /^\d+$/.test(String(opts.employeeId)) ? Number(opts.employeeId) : opts.employeeId,
-    employee_name: opts.employeeName || "",
-    shift_assignment_id: sa?.id ?? null,
-    date: opts.date,
-    prayer_break_start: formatSqlDateTime(opts.prayerBreakStart),
-    prayer_break_end: null,
-    prayer_break_duration: null,
-  });
-  return { ok: true };
+  const completedEnd = opts.prayerBreakEnd ? String(opts.prayerBreakEnd) : null;
+  try {
+    return await withEmployeeBreakLock(opts.employeeId, async () => {
+      if (!completedEnd) {
+        const blocked = await rejectIfAnyBreakOpen(opts.employeeId);
+        if (blocked) return blocked;
+      }
+      const db = await getMongoDb();
+      const ids = employeeIdValues(opts.employeeId);
+      const shift = (await loadEmployeeLookups(ids)).assignments;
+      const sa = pickLatestShift(shift, opts.employeeId, opts.date);
+      const id = await mongoNextId("prayer_breaks");
+      const startMs = toMs(opts.prayerBreakStart);
+      const endMs = completedEnd ? toMs(completedEnd) : null;
+      const duration =
+        completedEnd && startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
+      await db.collection("prayer_breaks").insertOne({
+        id,
+        employee_id: /^\d+$/.test(String(opts.employeeId)) ? Number(opts.employeeId) : opts.employeeId,
+        employee_name: opts.employeeName || "",
+        shift_assignment_id: sa?.id ?? null,
+        date: opts.date,
+        prayer_break_start: formatSqlDateTime(opts.prayerBreakStart),
+        prayer_break_end: completedEnd ? formatSqlDateTime(completedEnd) : null,
+        prayer_break_duration: duration,
+      });
+      if (!completedEnd) {
+        const raced = await undoIfMultipleOpen("prayer_breaks", id, opts.employeeId);
+        if (raced) return raced;
+      }
+      return { ok: true as const };
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === "BREAK_LOCK_BUSY") {
+      return { ok: false, error: "Break action already in progress. Please try again." };
+    }
+    throw err;
+  }
 }
 
 export async function mongoEndPrayerBreak(opts: {
@@ -252,26 +332,28 @@ export async function mongoEndPrayerBreak(opts: {
   prayerBreakEnd: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const db = await getMongoDb();
-  const open = await db.collection("prayer_breaks").findOne(
-    {
+  const openRows = await db
+    .collection("prayer_breaks")
+    .find({
       employee_id: { $in: employeeIdValues(opts.employeeId) },
-      $or: [{ prayer_break_end: null }, { prayer_break_end: { $exists: false } }, { prayer_break_end: "" }],
-    },
-    { sort: { prayer_break_start: -1 } },
-  );
-  if (!open?._id) return { ok: false, error: "No ongoing prayer break found for this employee." };
-  const startMs = toMs(open.prayer_break_start);
+      ...openEndFilter("prayer_break_end"),
+    })
+    .toArray();
+  if (!openRows.length) return { ok: false, error: "No ongoing prayer break found for this employee." };
   const endMs = toMs(opts.prayerBreakEnd);
-  const duration = startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
-  await db.collection("prayer_breaks").updateOne(
-    { _id: open._id },
-    {
-      $set: {
-        prayer_break_end: formatSqlDateTime(opts.prayerBreakEnd),
-        prayer_break_duration: duration,
+  for (const open of openRows) {
+    const startMs = toMs(open.prayer_break_start);
+    const duration = startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
+    await db.collection("prayer_breaks").updateOne(
+      { _id: open._id },
+      {
+        $set: {
+          prayer_break_end: formatSqlDateTime(opts.prayerBreakEnd),
+          prayer_break_duration: duration,
+        },
       },
-    },
-  );
+    );
+  }
   return { ok: true };
 }
 
@@ -320,11 +402,13 @@ export async function mongoListSessionBreaks(
   if (opts.employeeId) filter.employee_id = { $in: employeeIdValues(opts.employeeId) };
   const from = opts.date || opts.fromDate;
   const to = opts.date || opts.toDate;
-  if (from && to) {
+  if (opts.openOnly) {
+    Object.assign(filter, openEndFilter(endField));
+  } else if (from && to) {
     Object.assign(filter, flexibleDayRangeFilter(from, to, ["date", startField]));
   }
   let rows = await db.collection(collection).find(filter).sort({ id: -1 }).limit(8000).toArray();
-  if (from && to) {
+  if (!opts.openOnly && from && to) {
     rows = rows.filter((row) => inCalendarRange(from, to, row.date, row[startField]));
   }
   const enriched = await enrichBreakRows(rows, startField);
@@ -350,36 +434,50 @@ export async function mongoStartSessionBreak(
     employeeName?: string | null;
     date: string;
     breakStart: string;
+    breakEnd?: string | null;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const collection = sessionBreakCollection(config.kind);
-  const { startField, endField, durationField, shortLabel } = config;
-  const db = await getMongoDb();
-  const ids = employeeIdValues(opts.employeeId);
-  const open = await db.collection(collection).findOne({
-    employee_id: { $in: ids },
-    $or: [{ [endField]: null }, { [endField]: { $exists: false } }, { [endField]: "" }],
-  });
-  if (open) {
-    return {
-      ok: false,
-      error: `An ongoing ${shortLabel.toLowerCase()} already exists for this employee.`,
-    };
+  const { startField, endField, durationField } = config;
+  const completedEnd = opts.breakEnd ? String(opts.breakEnd) : null;
+  try {
+    return await withEmployeeBreakLock(opts.employeeId, async () => {
+      if (!completedEnd) {
+        const blocked = await rejectIfAnyBreakOpen(opts.employeeId);
+        if (blocked) return blocked;
+      }
+      const db = await getMongoDb();
+      const ids = employeeIdValues(opts.employeeId);
+      const shift = (await loadEmployeeLookups(ids)).assignments;
+      const sa = pickLatestShift(shift, opts.employeeId, opts.date);
+      const id = await mongoNextId(collection);
+      const startMs = toMs(opts.breakStart);
+      const endMs = completedEnd ? toMs(completedEnd) : null;
+      const duration =
+        completedEnd && startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
+      await db.collection(collection).insertOne({
+        id,
+        employee_id: /^\d+$/.test(String(opts.employeeId)) ? Number(opts.employeeId) : opts.employeeId,
+        employee_name: opts.employeeName || "",
+        shift_assignment_id: sa?.id ?? null,
+        date: opts.date,
+        [startField]: formatSqlDateTime(opts.breakStart),
+        [endField]: completedEnd ? formatSqlDateTime(completedEnd) : null,
+        [durationField]: duration,
+        exceed_minutes: 0,
+      });
+      if (!completedEnd) {
+        const raced = await undoIfMultipleOpen(collection, id, opts.employeeId);
+        if (raced) return raced;
+      }
+      return { ok: true as const };
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message === "BREAK_LOCK_BUSY") {
+      return { ok: false, error: "Break action already in progress. Please try again." };
+    }
+    throw err;
   }
-  const shift = (await loadEmployeeLookups(ids)).assignments;
-  const sa = pickLatestShift(shift, opts.employeeId, opts.date);
-  await db.collection(collection).insertOne({
-    id: await mongoNextId(collection),
-    employee_id: /^\d+$/.test(String(opts.employeeId)) ? Number(opts.employeeId) : opts.employeeId,
-    employee_name: opts.employeeName || "",
-    shift_assignment_id: sa?.id ?? null,
-    date: opts.date,
-    [startField]: formatSqlDateTime(opts.breakStart),
-    [endField]: null,
-    [durationField]: null,
-    exceed_minutes: 0,
-  });
-  return { ok: true };
 }
 
 export async function mongoEndSessionBreak(
@@ -398,26 +496,28 @@ export async function mongoEndSessionBreak(
   const collection = sessionBreakCollection(config.kind);
   const { startField, endField, durationField, shortLabel } = config;
   const db = await getMongoDb();
-  const open = await db.collection(collection).findOne(
-    {
+  const openRows = await db
+    .collection(collection)
+    .find({
       employee_id: { $in: employeeIdValues(opts.employeeId) },
-      $or: [{ [endField]: null }, { [endField]: { $exists: false } }, { [endField]: "" }],
-    },
-    { sort: { [startField]: -1 } },
-  );
-  if (!open?._id) {
+      ...openEndFilter(endField),
+    })
+    .toArray();
+  if (!openRows.length) {
     return {
       ok: false,
       error: `No ongoing ${shortLabel.toLowerCase()} found for this employee.`,
     };
   }
-  const startMs = toMs(open[startField]);
   const endMs = toMs(opts.breakEnd);
-  const duration = startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
-  await db.collection(collection).updateOne(
-    { _id: open._id },
-    { $set: { [endField]: formatSqlDateTime(opts.breakEnd), [durationField]: duration } },
-  );
+  for (const open of openRows) {
+    const startMs = toMs(open[startField]);
+    const duration = startMs != null && endMs != null ? (endMs - startMs) / 1000 : null;
+    await db.collection(collection).updateOne(
+      { _id: open._id },
+      { $set: { [endField]: formatSqlDateTime(opts.breakEnd), [durationField]: duration } },
+    );
+  }
   return { ok: true };
 }
 

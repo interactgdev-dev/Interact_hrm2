@@ -19,6 +19,7 @@ import {
   mongoUpdatePrayerBreak,
 } from "@/lib/mongo-breaks";
 import { logServerEmployeeActivity } from "@/lib/admin-activity-log";
+import { sqlAnyOpenBreakLabel } from "@/lib/employee-break-guard";
 
 const ATTENDANCE_TABLE = "employee_attendance";
 
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest) {
     const date = searchParams.get("date"); // YYYY-MM-DD format from frontend
     const fromDate = searchParams.get("fromDate");
     const toDate = searchParams.get("toDate");
+    const openOnly = searchParams.get("openOnly") === "1";
 
     if (getDbDriver() === "mongo") {
       const prayer_breaks = await mongoListPrayerBreaks({
@@ -55,6 +57,7 @@ export async function GET(req: NextRequest) {
         date,
         fromDate,
         toDate,
+        openOnly,
       });
       return NextResponse.json({ success: true, prayer_breaks });
     }
@@ -92,11 +95,12 @@ export async function GET(req: NextRequest) {
       query += " AND pb.employee_id = ?";
       params.push(Number(employeeId));
     }
-    if (date) {
+    if (openOnly) {
+      query += " AND pb.prayer_break_end IS NULL";
+    } else if (date) {
       query += " AND pb.prayer_break_start >= ? AND pb.prayer_break_start < DATE_ADD(?, INTERVAL 1 DAY)";
       params.push(date, date);
-    }
-    if (fromDate && toDate) {
+    } else if (fromDate && toDate) {
       query += " AND pb.prayer_break_start >= ? AND pb.prayer_break_start < DATE_ADD(?, INTERVAL 1 DAY)";
       params.push(fromDate, toDate);
     } else if (fromDate) {
@@ -174,6 +178,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
     }
 
+    const adminEndIso =
+      useClientTime &&
+      prayer_break_start &&
+      (typeof prayer_break_end === "string" || typeof prayer_break_end === "number")
+        ? new Date(prayer_break_end).toISOString()
+        : null;
+    const adminEndDb = adminEndIso ? adminEndIso.slice(0, 19).replace("T", " ") : null;
+    const adminDuration =
+      adminEndIso != null
+        ? Math.floor((new Date(adminEndIso).getTime() - eventAt.getTime()) / 1000)
+        : null;
+
     if (getDbDriver() === "mongo") {
       const resolved = await resolveEmployeeDbId(String(employee_id));
       const canonicalEmployeeId = resolved || String(employee_id);
@@ -192,6 +208,7 @@ export async function POST(req: NextRequest) {
           employeeName: employee_name,
           date: formattedDate,
           prayerBreakStart: eventIso,
+          prayerBreakEnd: adminEndIso,
         });
         if (!result.ok) {
           return NextResponse.json({ success: false, error: result.error }, { status: 400 });
@@ -209,6 +226,7 @@ export async function POST(req: NextRequest) {
           success: true,
           date: formattedDate,
           prayer_break_start: eventIso,
+          ...(adminEndIso ? { prayer_break_end: adminEndIso } : {}),
           timezone: SERVER_TIMEZONE,
         });
       }
@@ -280,19 +298,18 @@ export async function POST(req: NextRequest) {
       
       // Prevent duplicate starts regardless of shift assignment.
       // This also protects when shift_assignment_id is NULL.
-      const [ongoingPrayerBreaks] = await conn.execute(
-        "SELECT id FROM prayer_breaks WHERE employee_id = ? AND prayer_break_end IS NULL ORDER BY prayer_break_start DESC LIMIT 1",
-        [canonicalEmployeeId]
-      );
-      if ((ongoingPrayerBreaks as any[]).length > 0) {
-        return NextResponse.json(
-          { success: false, error: "An ongoing prayer break already exists for this employee." },
-          { status: 400 }
-        );
+      if (!adminEndDb) {
+        const openLabel = await sqlAnyOpenBreakLabel(conn, canonicalEmployeeId);
+        if (openLabel) {
+          return NextResponse.json(
+            { success: false, error: `End your ${openLabel} first. Only one break can run at a time.` },
+            { status: 400 }
+          );
+        }
       }
       await conn.execute(
-        "INSERT INTO prayer_breaks (employee_id, employee_name, shift_assignment_id, date, prayer_break_start, prayer_break_end, prayer_break_duration) VALUES (?, ?, ?, ?, ?, NULL, NULL)",
-        [canonicalEmployeeId, employee_name || "", shiftAssignmentId, formattedDate, eventDb]
+        "INSERT INTO prayer_breaks (employee_id, employee_name, shift_assignment_id, date, prayer_break_start, prayer_break_end, prayer_break_duration) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [canonicalEmployeeId, employee_name || "", shiftAssignmentId, formattedDate, eventDb, adminEndDb, adminDuration]
       );
     } else if (prayer_break_end) {
       const bioBlock = await enforceBiometricOrRespond(
@@ -304,21 +321,23 @@ export async function POST(req: NextRequest) {
       if (bioBlock) return bioBlock;
 
       // Ending an existing prayer break - find ANY open prayer break (not just today)
-      const [latestPrayerBreakRows] = await conn.execute(
-        "SELECT id, prayer_break_start FROM prayer_breaks WHERE employee_id = ? AND prayer_break_end IS NULL ORDER BY prayer_break_start DESC LIMIT 1",
+      const [openPrayerRows] = await conn.execute(
+        "SELECT id, prayer_break_start FROM prayer_breaks WHERE employee_id = ? AND prayer_break_end IS NULL ORDER BY prayer_break_start DESC",
         [canonicalEmployeeId]
       );
-      const latestPrayerBreak = (latestPrayerBreakRows as any[])[0];
-      if (!latestPrayerBreak) {
+      const openPrayers = openPrayerRows as Array<{ id: number; prayer_break_start: string }>;
+      if (!openPrayers.length) {
         return NextResponse.json({ success: false, error: "No ongoing prayer break found for this employee." }, { status: 400 });
       }
-      const prayerBreakStartTime = new Date(latestPrayerBreak.prayer_break_start + 'Z').getTime();
       const prayerBreakEndTime = eventAt.getTime();
-      const prayerBreakDurationInSeconds = (prayerBreakEndTime - prayerBreakStartTime) / 1000;
-      await conn.execute(
-        "UPDATE prayer_breaks SET prayer_break_end = ?, prayer_break_duration = ? WHERE id = ?",
-        [eventDb, prayerBreakDurationInSeconds, latestPrayerBreak.id]
-      );
+      for (const openPrayer of openPrayers) {
+        const prayerBreakStartTime = new Date(openPrayer.prayer_break_start + "Z").getTime();
+        const prayerBreakDurationInSeconds = (prayerBreakEndTime - prayerBreakStartTime) / 1000;
+        await conn.execute(
+          "UPDATE prayer_breaks SET prayer_break_end = ?, prayer_break_duration = ? WHERE id = ?",
+          [eventDb, prayerBreakDurationInSeconds, openPrayer.id]
+        );
+      }
     } else {
       return NextResponse.json({ success: false, error: "Invalid prayer break action." }, { status: 400 });
     }
@@ -335,7 +354,7 @@ export async function POST(req: NextRequest) {
       success: true,
       date: formattedDate,
       ...(prayer_break_start
-        ? { prayer_break_start: eventIso }
+        ? { prayer_break_start: eventIso, ...(adminEndIso ? { prayer_break_end: adminEndIso } : {}) }
         : { prayer_break_end: eventIso }),
       timezone: SERVER_TIMEZONE,
     });

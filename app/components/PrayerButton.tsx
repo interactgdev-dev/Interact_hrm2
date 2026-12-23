@@ -120,10 +120,12 @@ export function PrayerButton({
         runWithVerify("prayer_start", (token) => handlePrayerStart(token));
       } else {
         toastError(data.error || "Failed to start prayer break");
+        await Promise.resolve(onPrayerStateChanged());
       }
     } catch (err) {
       console.error(err);
       toastError("Error starting prayer break");
+      await Promise.resolve(onPrayerStateChanged());
     } finally {
       setPrayerActionPending(false);
     }
@@ -164,12 +166,14 @@ export function PrayerButton({
         prayerEndAtRef.current = null;
         resumePrayerTimerAfterVerify();
         toastError(data.error || "Failed to end prayer break");
+        await Promise.resolve(onPrayerStateChanged());
       }
     } catch (err) {
       console.error(err);
       prayerEndAtRef.current = null;
       resumePrayerTimerAfterVerify();
       toastError("Error ending prayer break");
+      await Promise.resolve(onPrayerStateChanged());
     } finally {
       setPrayerActionPending(false);
     }

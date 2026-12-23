@@ -13,6 +13,7 @@ import { ensureLegacyEmployeeRow } from "@/lib/ensure-legacy-employee-row";
 import { resolveEmployeeDbId } from "@/lib/resolve-employee-id";
 import type { SessionBreakConfig } from "@/lib/session-break-config";
 import { logServerEmployeeActivity } from "@/lib/admin-activity-log";
+import { sqlAnyOpenBreakLabel } from "@/lib/employee-break-guard";
 import {
   mongoDeleteSessionBreak,
   mongoEndSessionBreak,
@@ -54,6 +55,7 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
       const date = searchParams.get("date");
       const fromDate = searchParams.get("fromDate");
       const toDate = searchParams.get("toDate");
+      const openOnly = searchParams.get("openOnly") === "1";
 
       // Mongo: complex JOIN+subquery GET fails via SQL adapter — use native helpers.
       if (getDbDriver() === "mongo") {
@@ -62,6 +64,7 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
           date,
           fromDate,
           toDate,
+          openOnly,
         });
         return NextResponse.json({ success: true, [config.responseKey]: rows });
       }
@@ -97,11 +100,12 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
         query += " AND pb.employee_id = ?";
         params.push(Number(employeeId));
       }
-      if (date) {
+      if (openOnly) {
+        query += ` AND pb.${endCol} IS NULL`;
+      } else if (date) {
         query += ` AND pb.${startCol} >= ? AND pb.${startCol} < DATE_ADD(?, INTERVAL 1 DAY)`;
         params.push(date, date);
-      }
-      if (fromDate && toDate) {
+      } else if (fromDate && toDate) {
         query += ` AND pb.${startCol} >= ? AND pb.${startCol} < DATE_ADD(?, INTERVAL 1 DAY)`;
         params.push(fromDate, toDate);
       } else if (fromDate) {
@@ -207,18 +211,10 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
             employeeName: employee_name,
             date: formattedDate,
             breakStart: eventIso,
+            breakEnd: adminEndIso,
           });
           if (!result.ok) {
             return NextResponse.json({ success: false, error: result.error }, { status: 400 });
-          }
-          if (adminEndIso) {
-            const endResult = await mongoEndSessionBreak(config, {
-              employeeId: canonicalEmployeeId,
-              breakEnd: adminEndIso,
-            });
-            if (!endResult.ok) {
-              return NextResponse.json({ success: false, error: endResult.error }, { status: 400 });
-            }
           }
           void logServerEmployeeActivity(req, {
             type: config.startAction,
@@ -297,15 +293,25 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
         }
 
         const shiftAssignmentId = await getActiveShiftAssignment(employee_id, eventIso);
-        const [ongoingRows] = await conn.execute(
-          `SELECT id FROM ${table} WHERE employee_id = ? AND ${endCol} IS NULL ORDER BY ${startCol} DESC LIMIT 1`,
-          [canonicalEmployeeId]
-        );
-        if ((ongoingRows as any[]).length > 0) {
-          return NextResponse.json(
-            { success: false, error: `An ongoing ${config.shortLabel.toLowerCase()} already exists for this employee.` },
-            { status: 400 }
+        if (!adminEndDb) {
+          const openLabel = await sqlAnyOpenBreakLabel(conn, canonicalEmployeeId);
+          if (openLabel) {
+            return NextResponse.json(
+              { success: false, error: `End your ${openLabel} first. Only one break can run at a time.` },
+              { status: 400 }
+            );
+          }
+        } else {
+          const [ongoingRows] = await conn.execute(
+            `SELECT id FROM ${table} WHERE employee_id = ? AND ${endCol} IS NULL ORDER BY ${startCol} DESC LIMIT 1`,
+            [canonicalEmployeeId]
           );
+          if ((ongoingRows as any[]).length > 0) {
+            return NextResponse.json(
+              { success: false, error: `An ongoing ${config.shortLabel.toLowerCase()} already exists for this employee.` },
+              { status: 400 }
+            );
+          }
         }
         await conn.execute(
           `INSERT INTO ${table} (employee_id, employee_name, shift_assignment_id, date, ${startCol}, ${endCol}, ${durationCol}) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -328,28 +334,26 @@ export function createSessionBreakRouteHandlers(config: SessionBreakConfig) {
         );
         if (bioBlock) return bioBlock;
 
-        const [latestRows] = await conn.execute(
-          `SELECT id, ${startCol} FROM ${table} WHERE employee_id = ? AND ${endCol} IS NULL ORDER BY ${startCol} DESC LIMIT 1`,
+        const [openRows] = await conn.execute(
+          `SELECT id, ${startCol} FROM ${table} WHERE employee_id = ? AND ${endCol} IS NULL ORDER BY ${startCol} DESC`,
           [canonicalEmployeeId]
         );
-        const latest = (latestRows as any[])[0];
-        if (!latest) {
+        const openSessionRows = openRows as Array<Record<string, string | number>>;
+        if (!openSessionRows.length) {
           return NextResponse.json(
             { success: false, error: `No ongoing ${config.shortLabel.toLowerCase()} found for this employee.` },
             { status: 400 }
           );
         }
-        const startTime = new Date(latest[startCol] + "Z").getTime();
         const endTime = eventAt.getTime();
-        const durationInSeconds = (endTime - startTime) / 1000;
-        await conn.execute(
-          `UPDATE ${table} SET ${endCol} = ?, ${durationCol} = ? WHERE id = ?`,
-          [
-            eventDb,
-            durationInSeconds,
-            latest.id,
-          ]
-        );
+        for (const openRow of openSessionRows) {
+          const startTime = new Date(String(openRow[startCol]) + "Z").getTime();
+          const durationInSeconds = (endTime - startTime) / 1000;
+          await conn.execute(
+            `UPDATE ${table} SET ${endCol} = ?, ${durationCol} = ? WHERE id = ?`,
+            [eventDb, durationInSeconds, openRow.id]
+          );
+        }
       } else {
         return NextResponse.json({ success: false, error: "Invalid action." }, { status: 400 });
       }

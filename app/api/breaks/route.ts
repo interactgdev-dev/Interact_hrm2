@@ -19,6 +19,7 @@ import {
   mongoUpdateBreak,
 } from "@/lib/mongo-breaks";
 import { logServerEmployeeActivity } from "@/lib/admin-activity-log";
+import { sqlAnyOpenBreakLabel } from "@/lib/employee-break-guard";
 
 const ATTENDANCE_TABLE = "employee_attendance";
 
@@ -48,11 +49,12 @@ export async function GET(req: NextRequest) {
     const date = searchParams.get("date"); // YYYY-MM-DD format from frontend
     const fromDate = searchParams.get("fromDate");
     const toDate = searchParams.get("toDate");
+    const openOnly = searchParams.get("openOnly") === "1";
 
     // Mongo: complex JOIN+subquery GET fails via SQL adapter — use native helpers
     // so forceSync can see the open break after a successful start.
     if (getDbDriver() === "mongo") {
-      const breaks = await mongoListBreaks({ employeeId, date, fromDate, toDate });
+      const breaks = await mongoListBreaks({ employeeId, date, fromDate, toDate, openOnly });
       return NextResponse.json({ success: true, breaks });
     }
 
@@ -90,11 +92,12 @@ export async function GET(req: NextRequest) {
       query += " AND b.employee_id = ?";
       params.push(Number(employeeId));
     }
-    if (date) {
+    if (openOnly) {
+      query += " AND b.break_end IS NULL";
+    } else if (date) {
       query += " AND b.break_start >= ? AND b.break_start < DATE_ADD(?, INTERVAL 1 DAY)";
       params.push(date, date);
-    }
-    if (fromDate && toDate) {
+    } else if (fromDate && toDate) {
       query += " AND b.break_start >= ? AND b.break_start < DATE_ADD(?, INTERVAL 1 DAY)";
       params.push(fromDate, toDate);
     } else if (fromDate) {
@@ -172,6 +175,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Missing required fields" }, { status: 400 });
     }
 
+    const adminEndIso =
+      useClientTime &&
+      break_start &&
+      (typeof break_end === "string" || typeof break_end === "number")
+        ? new Date(break_end).toISOString()
+        : null;
+    const adminEndDb = adminEndIso ? adminEndIso.slice(0, 19).replace("T", " ") : null;
+    const adminDuration =
+      adminEndIso != null
+        ? Math.floor((new Date(adminEndIso).getTime() - eventAt.getTime()) / 1000)
+        : null;
+
     if (getDbDriver() === "mongo") {
       const resolved = await resolveEmployeeDbId(String(employee_id));
       const canonicalEmployeeId = resolved || String(employee_id);
@@ -190,6 +205,7 @@ export async function POST(req: NextRequest) {
           employeeName: employee_name,
           date: formattedDate,
           breakStart: eventIso,
+          breakEnd: adminEndIso,
         });
         if (!result.ok) {
           return NextResponse.json({ success: false, error: result.error }, { status: 400 });
@@ -207,6 +223,7 @@ export async function POST(req: NextRequest) {
           success: true,
           date: formattedDate,
           break_start: eventIso,
+          ...(adminEndIso ? { break_end: adminEndIso } : {}),
           timezone: SERVER_TIMEZONE,
         });
       }
@@ -279,19 +296,18 @@ export async function POST(req: NextRequest) {
 
       // Prevent duplicate starts regardless of shift assignment.
       // This also protects when shift_assignment_id is NULL.
-      const [ongoingBreaks] = await conn.execute(
-        "SELECT id FROM breaks WHERE employee_id = ? AND break_end IS NULL ORDER BY break_start DESC LIMIT 1",
-        [canonicalEmployeeId]
-      );
-      if ((ongoingBreaks as any[]).length > 0) {
-        return NextResponse.json(
-          { success: false, error: "An ongoing lunch break already exists for this employee." },
-          { status: 400 }
-        );
+      if (!adminEndDb) {
+        const openLabel = await sqlAnyOpenBreakLabel(conn, canonicalEmployeeId);
+        if (openLabel) {
+          return NextResponse.json(
+            { success: false, error: `End your ${openLabel} first. Only one break can run at a time.` },
+            { status: 400 }
+          );
+        }
       }
       await conn.execute(
-        "INSERT INTO breaks (employee_id, employee_name, shift_assignment_id, date, break_start, break_end, break_duration) VALUES (?, ?, ?, ?, ?, NULL, NULL)",
-        [canonicalEmployeeId, employee_name || "", shiftAssignmentId, formattedDate, eventDb]
+        "INSERT INTO breaks (employee_id, employee_name, shift_assignment_id, date, break_start, break_end, break_duration) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [canonicalEmployeeId, employee_name || "", shiftAssignmentId, formattedDate, eventDb, adminEndDb, adminDuration]
       );
     } else if (break_end) {
       const bioBlock = await enforceBiometricOrRespond(
@@ -303,21 +319,23 @@ export async function POST(req: NextRequest) {
       if (bioBlock) return bioBlock;
 
       // Ending an existing lunch break - find ANY open break (not just today)
-      const [latestBreakRows] = await conn.execute(
-        "SELECT id, break_start FROM breaks WHERE employee_id = ? AND break_end IS NULL ORDER BY break_start DESC LIMIT 1",
+      const [openBreakRows] = await conn.execute(
+        "SELECT id, break_start FROM breaks WHERE employee_id = ? AND break_end IS NULL ORDER BY break_start DESC",
         [canonicalEmployeeId]
       );
-      const latestBreak = (latestBreakRows as any[])[0];
-      if (!latestBreak) {
+      const openBreaks = openBreakRows as Array<{ id: number; break_start: string }>;
+      if (!openBreaks.length) {
         return NextResponse.json({ success: false, error: "No ongoing lunch break found for this employee." }, { status: 400 });
       }
-      const breakStartTime = new Date(latestBreak.break_start + 'Z').getTime();
       const breakEndTime = eventAt.getTime();
-      const breakDurationInSeconds = (breakEndTime - breakStartTime) / 1000;
-      await conn.execute(
-        "UPDATE breaks SET break_end = ?, break_duration = ? WHERE id = ?",
-        [eventDb, breakDurationInSeconds, latestBreak.id]
-      );
+      for (const openBreak of openBreaks) {
+        const breakStartTime = new Date(openBreak.break_start + "Z").getTime();
+        const breakDurationInSeconds = (breakEndTime - breakStartTime) / 1000;
+        await conn.execute(
+          "UPDATE breaks SET break_end = ?, break_duration = ? WHERE id = ?",
+          [eventDb, breakDurationInSeconds, openBreak.id]
+        );
+      }
     } else {
       return NextResponse.json({ success: false, error: "Invalid break action." }, { status: 400 });
     }
@@ -334,7 +352,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       date: formattedDate,
-      ...(break_start ? { break_start: eventIso } : { break_end: eventIso }),
+      ...(break_start
+        ? { break_start: eventIso, ...(adminEndIso ? { break_end: adminEndIso } : {}) }
+        : { break_end: eventIso }),
       timezone: SERVER_TIMEZONE,
     });
   } catch (error) {

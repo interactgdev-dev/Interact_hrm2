@@ -35,56 +35,19 @@ export async function closeActiveBreaksForEmployee(
 
   const endMs = new Date(endTimeIso).getTime();
 
-  const [breakRows] = (await conn.execute(
-    "SELECT id, break_start FROM breaks WHERE employee_id = ? AND break_end IS NULL ORDER BY break_start DESC LIMIT 1",
-    [Number(eid)],
-  )) as [{ id: number; break_start: string }[], unknown];
-
-  const openBreak = breakRows[0];
-  if (openBreak?.break_start) {
-    const startMs = new Date(`${openBreak.break_start}Z`).getTime();
-    const duration =
-      Number.isFinite(startMs) && Number.isFinite(endMs)
-        ? Math.max(0, (endMs - startMs) / 1000)
-        : 0;
-    await conn.execute("UPDATE breaks SET break_end = ?, break_duration = ? WHERE id = ?", [
-      endTimeFormatted,
-      duration,
-      openBreak.id,
-    ]);
-  }
-
-  const [prayerRows] = (await conn.execute(
-    "SELECT id, prayer_break_start FROM prayer_breaks WHERE employee_id = ? AND prayer_break_end IS NULL ORDER BY prayer_break_start DESC LIMIT 1",
-    [Number(eid)],
-  )) as [{ id: number; prayer_break_start: string }[], unknown];
-
-  const openPrayer = prayerRows[0];
-  if (openPrayer?.prayer_break_start) {
-    const startMs = new Date(`${openPrayer.prayer_break_start}Z`).getTime();
-    const duration =
-      Number.isFinite(startMs) && Number.isFinite(endMs)
-        ? Math.max(0, (endMs - startMs) / 1000)
-        : 0;
-    await conn.execute(
-      "UPDATE prayer_breaks SET prayer_break_end = ?, prayer_break_duration = ? WHERE id = ?",
-      [endTimeFormatted, duration, openPrayer.id],
-    );
-  }
-
-  const closeOpenSessionBreak = async (
-    table: "refreshment_breaks" | "meeting_breaks",
+  const closeRows = async (
+    table: string,
     startCol: string,
     endCol: string,
     durationCol: string,
   ) => {
     const [rows] = (await conn.execute(
-      `SELECT id, ${startCol} FROM ${table} WHERE employee_id = ? AND ${endCol} IS NULL ORDER BY ${startCol} DESC LIMIT 1`,
-      [Number(eid)],
+      `SELECT id, ${startCol} FROM ${table} WHERE employee_id = ? AND ${endCol} IS NULL`,
+      [eid],
     )) as [{ id: number; [key: string]: string | number }[], unknown];
-    const openRow = rows[0];
-    const startValue = openRow?.[startCol];
-    if (startValue) {
+    for (const openRow of rows || []) {
+      const startValue = openRow?.[startCol];
+      if (!startValue) continue;
       const startMs = new Date(`${startValue}Z`).getTime();
       const duration =
         Number.isFinite(startMs) && Number.isFinite(endMs)
@@ -98,13 +61,15 @@ export async function closeActiveBreaksForEmployee(
     }
   };
 
-  await closeOpenSessionBreak(
+  await closeRows("breaks", "break_start", "break_end", "break_duration");
+  await closeRows("prayer_breaks", "prayer_break_start", "prayer_break_end", "prayer_break_duration");
+  await closeRows(
     "refreshment_breaks",
     "refreshment_break_start",
     "refreshment_break_end",
     "refreshment_break_duration",
   );
-  await closeOpenSessionBreak(
+  await closeRows(
     "meeting_breaks",
     "meeting_break_start",
     "meeting_break_end",
