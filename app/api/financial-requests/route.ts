@@ -31,6 +31,10 @@ import {
   syncLoanInstallmentFromLegacy,
   syncNewLoanFromLegacy,
 } from "@/lib/employee-financial-history";
+import {
+  EMPLOYEE_ADVANCE_SELF_REQUEST_ENABLED,
+  EMPLOYEE_LOAN_SELF_REQUEST_ENABLED,
+} from "@/lib/employee-self-request";
 
 function nextMonth(ym: string): string {
   const [y, m] = ym.split("-").map(Number);
@@ -789,14 +793,46 @@ export async function POST(req: NextRequest) {
       (decisionById === "admin" ? "Admin" : decisionById);
 
     if (!adminCreate) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "Loan and advance requests are currently added by admin only.",
-        },
-        { status: 403 },
+      if (request_type === "loan" && !EMPLOYEE_LOAN_SELF_REQUEST_ENABLED) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Loan requests are currently added by admin only.",
+          },
+          { status: 403 },
+        );
+      }
+      if (request_type === "advance" && !EMPLOYEE_ADVANCE_SELF_REQUEST_ENABLED) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Advance requests are currently added by admin only.",
+          },
+          { status: 403 },
+        );
+      }
+      if (!reasonText) {
+        return NextResponse.json(
+          { success: false, error: "Please enter a short reason for this request." },
+          { status: 400 },
+        );
+      }
+      await query(
+        `INSERT INTO ${FINANCIAL_REQUESTS_TABLE}
+         (employee_id, employee_name, request_type, amount, installments, start_month, reason, status, requested_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
+        [
+          String(employee_id),
+          empName,
+          request_type,
+          parsedAmount,
+          request_type === "loan" ? loanInstallmentCount : null,
+          request_type === "loan" ? start_month : null,
+          reasonText,
+        ],
       );
+      broadcastFinancialRequestUpdate();
+      return NextResponse.json({ success: true });
     }
 
     // Admin: create already-approved loan/advance (with optional paid progress).

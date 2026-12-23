@@ -4,6 +4,10 @@ import React from "react";
 import { EmployeeAvatar } from "../../components/EmployeeAvatar";
 import { employeeInitials } from "../../../lib/employee-photo-shared";
 import { formatKarachiDateTime } from "@/lib/timezone";
+import {
+  EMPLOYEE_ADVANCE_SELF_REQUEST_ENABLED,
+  EMPLOYEE_LOAN_SELF_REQUEST_ENABLED,
+} from "@/lib/employee-self-request";
 import styles from "../financial-request.module.css";
 
 type RequestType = "advance" | "loan";
@@ -19,8 +23,11 @@ type RequestRow = {
   admin_remark?: string | null;
 };
 
-/** Flip to true when employees may submit loan/advance requests again. */
-const EMPLOYEE_SELF_REQUEST_ENABLED = false;
+function employeeSelfRequestEnabled(requestType: RequestType) {
+  return requestType === "advance"
+    ? EMPLOYEE_ADVANCE_SELF_REQUEST_ENABLED
+    : EMPLOYEE_LOAN_SELF_REQUEST_ENABLED;
+}
 
 export function FinancialRequestPage({
   requestType,
@@ -75,10 +82,16 @@ export function FinancialRequestPage({
     }
   }, [fetchHistory]);
 
+  const selfRequestEnabled = employeeSelfRequestEnabled(requestType);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!EMPLOYEE_SELF_REQUEST_ENABLED) {
-      setError("Loan and advance requests are currently added by admin only.");
+    if (!selfRequestEnabled) {
+      setError(
+        requestType === "loan"
+          ? "Loan requests are currently added by admin only."
+          : "Advance requests are currently added by admin only.",
+      );
       return;
     }
     setSubmitting(true);
@@ -141,21 +154,23 @@ export function FinancialRequestPage({
 
         <h1 className={styles.title}>{title}</h1>
         <p className={styles.sub}>
-          {EMPLOYEE_SELF_REQUEST_ENABLED
+          {selfRequestEnabled
             ? subtitle
-            : "Employee loan and advance requests are disabled for now. Admin will add them."}
+            : requestType === "loan"
+              ? "Employee loan requests are disabled for now. Admin will add them."
+              : "Employee advance requests are disabled for now. Admin will add them."}
         </p>
 
         <div
           className={styles.card}
-          aria-disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+          aria-disabled={!selfRequestEnabled}
         >
           {success ? <div className={styles.alertOk}>{success}</div> : null}
           {error ? <div className={styles.alertErr}>{error}</div> : null}
           <form onSubmit={handleSubmit} className={styles.formGrid}>
             <fieldset
               className={styles.formLock}
-              disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+              disabled={!selfRequestEnabled}
             >
             <div>
               <label className={styles.label} htmlFor="amount">
@@ -171,7 +186,7 @@ export function FinancialRequestPage({
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="e.g. 50000"
-                disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+                disabled={!selfRequestEnabled}
               />
             </div>
             {requestType === "loan" ? (
@@ -189,7 +204,7 @@ export function FinancialRequestPage({
                     required
                     value={installments}
                     onChange={(e) => setInstallments(e.target.value)}
-                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+                    disabled={!selfRequestEnabled}
                   />
                 </div>
                 <div>
@@ -203,7 +218,7 @@ export function FinancialRequestPage({
                     required
                     value={startMonth}
                     onChange={(e) => setStartMonth(e.target.value)}
-                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+                    disabled={!selfRequestEnabled}
                   />
                 </div>
               </>
@@ -219,13 +234,13 @@ export function FinancialRequestPage({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Briefly explain why you need this…"
-                disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+                disabled={!selfRequestEnabled}
               />
             </div>
             <button
               type="submit"
               disabled={
-                !EMPLOYEE_SELF_REQUEST_ENABLED || submitting || !employeeId
+                !selfRequestEnabled || submitting || !employeeId
               }
               className={`${styles.submit} ${requestType === "advance" ? styles.submitAdvance : styles.submitLoan}`}
             >

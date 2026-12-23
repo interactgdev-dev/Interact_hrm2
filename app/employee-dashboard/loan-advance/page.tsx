@@ -11,6 +11,10 @@ import LoanAdvanceRegisterPanel, {
 } from "@/app/components/LoanAdvanceRegisterPanel";
 import LoanAdvanceEmployeesHistoryPanel from "@/app/components/LoanAdvanceEmployeesHistoryPanel";
 import { formatKarachiDateTime } from "@/lib/timezone";
+import {
+  EMPLOYEE_ADVANCE_SELF_REQUEST_ENABLED,
+  EMPLOYEE_LOAN_SELF_REQUEST_ENABLED,
+} from "@/lib/employee-self-request";
 
 type HistoryScheduleItem = {
   month: string;
@@ -41,8 +45,7 @@ type HistoryRow = {
 
 type DashTab = "new" | "requests" | "register" | "employees";
 
-/** Flip to true when employees may submit loan/advance requests again. */
-const EMPLOYEE_SELF_REQUEST_ENABLED = false;
+const EMPLOYEE_SELF_REQUEST_ENABLED = EMPLOYEE_ADVANCE_SELF_REQUEST_ENABLED;
 
 function nextMonthYm() {
   const d = new Date();
@@ -254,7 +257,13 @@ export default function EmployeeLoanAdvanceRequestPage() {
     e.preventDefault();
     if (!EMPLOYEE_SELF_REQUEST_ENABLED) {
       setMsg({
-        err: "Loan and advance requests are currently added by admin only.",
+        err: "Advance requests are currently added by admin only.",
+      });
+      return;
+    }
+    if (type === "loan" && !EMPLOYEE_LOAN_SELF_REQUEST_ENABLED) {
+      setMsg({
+        err: "Loan requests are currently added by admin only.",
       });
       return;
     }
@@ -280,13 +289,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
         body: JSON.stringify({
           employee_id: employeeId,
           employee_name: employeeName,
-          request_type: type,
+          request_type: "advance",
           amount: amt,
-          installments:
-            type === "loan"
-              ? Math.max(1, Math.floor(Number(installments) || 0))
-              : undefined,
-          start_month: type === "loan" ? startMonth : undefined,
           reason: reason.trim(),
         }),
       });
@@ -295,7 +299,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
         throw new Error(data?.error || "Could not submit request");
       }
       setMsg({
-        ok: `${type === "loan" ? "Loan" : "Advance"} request of PKR ${amt.toLocaleString()} submitted.`,
+        ok: `Advance request of PKR ${amt.toLocaleString()} submitted.`,
       });
       setAmount("");
       setReason("");
@@ -360,7 +364,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
           <p className={styles.heroSub}>
             {canViewInbox
               ? "Request register."
-              : "Request form is visible but disabled for now. Pending dues and your requests stay below."}
+              : "Submit a salary advance request. Loan requests stay with admin for now."}
           </p>
         ) : null}
         {roleReady ? (
@@ -387,11 +391,11 @@ export default function EmployeeLoanAdvanceRequestPage() {
         <>
       {roleReady ? (
         <nav className={styles.dashTabs} aria-label="Loan & Advance">
-          {!canViewInbox ? (
+          {!ceoRequestsOnly ? (
             <button
               type="button"
               className={`${styles.dashTab} ${
-                tab === "new" || tab === "requests"
+                tab === "new" || (!canViewInbox && tab === "requests")
                   ? styles.dashTabActive
                   : ""
               }`}
@@ -459,14 +463,15 @@ export default function EmployeeLoanAdvanceRequestPage() {
               <button
                 type="button"
                 className={styles.btnPrimary}
-                disabled
-                title="HR loan and advance requests are disabled for now."
+                disabled={!EMPLOYEE_ADVANCE_SELF_REQUEST_ENABLED}
+                title="Request your own salary advance. Loan requests stay with admin."
+                onClick={() => setTab("new")}
               >
-                Request loan / advance
+                Request salary advance
               </button>
               <p className={styles.hrRequestHint}>
-                HR can request their own loan or advance here. This is disabled
-                for now.
+                HR can request their own salary advance here. Loan requests stay
+                with admin for now.
               </p>
             </div>
           ) : null}
@@ -487,7 +492,7 @@ export default function EmployeeLoanAdvanceRequestPage() {
           onReject={(id, remarks) => handleAction(id, "rejected", remarks)}
         />
         </>
-      ) : (!canViewInbox || tab === "new" || tab === "requests") &&
+      ) : (tab === "new" || (!canViewInbox && tab === "requests")) &&
         !ceoRequestsOnly ? (
         <>
           <section
@@ -499,8 +504,8 @@ export default function EmployeeLoanAdvanceRequestPage() {
             <h2 className={styles.panelTitle}>New request</h2>
             <p className={styles.panelHint}>
               {EMPLOYEE_SELF_REQUEST_ENABLED
-                ? "Choose type, enter amount in PKR, and submit."
-                : "Employee loan and advance requests are disabled for now. Admin will add them."}
+                ? "Salary advance only. Enter amount in PKR and submit. Loan requests stay with admin."
+                : "Employee advance requests are disabled for now. Admin will add them."}
             </p>
             {msg.ok && <p className={styles.msgOk}>{msg.ok}</p>}
             {msg.err && <p className={styles.msgErr}>{msg.err}</p>}
@@ -517,12 +522,10 @@ export default function EmployeeLoanAdvanceRequestPage() {
                   <select
                     id="la-type"
                     className={styles.select}
-                    value={type}
-                    onChange={(e) => setType(e.target.value as "advance" | "loan")}
-                    disabled={!EMPLOYEE_SELF_REQUEST_ENABLED}
+                    value="advance"
+                    disabled
                   >
                     <option value="advance">Salary advance</option>
-                    <option value="loan">Loan</option>
                   </select>
                 </div>
                 <div className={styles.field}>
