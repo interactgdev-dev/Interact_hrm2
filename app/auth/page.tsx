@@ -1,9 +1,8 @@
 "use client";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import {
-  FaArrowRight,
   FaIdCard,
   FaLock,
 } from "react-icons/fa";
@@ -18,7 +17,32 @@ import {
 } from "@/lib/employee-login-lookup";
 import styles from "./login.module.css";
 import { AuthLoginCarousel } from "./AuthLoginCarousel";
-import { WaveMesh } from "./WaveMesh";
+
+function AuthCursorGlow() {
+  const glowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const glow = glowRef.current;
+    if (!glow) return;
+
+    const onMove = (event: PointerEvent) => {
+      glow.style.transform = `translate3d(${event.clientX}px, ${event.clientY}px, 0)`;
+      glow.style.opacity = "1";
+    };
+    const onLeave = () => {
+      glow.style.opacity = "0";
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    document.documentElement.addEventListener("mouseleave", onLeave);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      document.documentElement.removeEventListener("mouseleave", onLeave);
+    };
+  }, []);
+
+  return <div ref={glowRef} className={styles.cursorGlow} aria-hidden />;
+}
 
 type CarouselSlideDto = { id: number; url: string };
 type CarouselSettingsDto = {
@@ -169,14 +193,14 @@ export default function LoginPage() {
 
   return (
     <div className={styles.authStage}>
+      <AuthCursorGlow />
       <AuthLoginCarousel
         images={carouselImages}
         includeBrandSlide={carouselSettings.includeBrandSlide}
         enabled={carouselSettings.enabled}
         intervalMs={carouselSettings.intervalMs}
         animation={carouselSettings.animation}
-        showControls
-        brand={<WaveMesh />}
+        brand={null}
       />
 
       <section className={styles.heroPane}>
@@ -188,11 +212,8 @@ export default function LoginPage() {
         <p>
           The unified internal workforce platform for
           <br />
-          Interact Global teams worldwide.
+          Interact Global.
         </p>
-        <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
-          LEARN MORE <FaArrowRight aria-hidden />
-        </a>
       </section>
 
       <section className={styles.loginPane}>
@@ -201,14 +222,13 @@ export default function LoginPage() {
             <Image
               src="/interact-globe-logo.png"
               alt=""
-              width={46}
-              height={46}
+              width={40}
+              height={40}
               className={styles.cardBrandImg}
               priority
             />
             <span className={styles.cardBrandText}>
-              <strong>interact global</strong>
-              <em>HRM PLATFORM</em>
+              <strong>Interact Global</strong>
             </span>
           </div>
 
@@ -289,16 +309,6 @@ export default function LoginPage() {
           </form>
 
           {error && <div className={styles.error}>{error}</div>}
-
-          <div className={styles.cardFoot}>
-            <p>Authorized personnel only.</p>
-            <p>
-              Need help?{" "}
-              <a href="https://interactglobals.com/" target="_blank" rel="noopener noreferrer">
-                Contact HRM Support
-              </a>
-            </p>
-          </div>
         </div>
       </section>
     </div>

@@ -461,8 +461,8 @@
 }
 
 .cardBrandImg {
-  width: 46px;
-  height: 46px;
+  width: 40px;
+  height: 40px;
   object-fit: contain;
   display: block;
 }
@@ -1027,7 +1027,7 @@
   overflow: hidden;
   color: #f8fafc;
   font-family: Inter, system-ui, sans-serif;
-  background: #05070c;
+  background: #020814 url("/auth-wave-bg.jpg") center / cover no-repeat;
 }
 
 .authStage .carouselFrame {
@@ -1143,6 +1143,25 @@
   pointer-events: none;
 }
 
+.cursorGlow {
+  position: fixed;
+  z-index: 8;
+  top: 0;
+  left: 0;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.05) 36%,
+    rgba(255, 255, 255, 0) 70%
+  );
+}
+
 .brandSlide .leftContent {
   padding: 0;
 }
@@ -1151,43 +1170,61 @@
   position: absolute;
   z-index: 3;
   top: 0;
-  right: 0;
+  bottom: 0;
+  left: 0;
+  right: auto;
+  height: 100vh;
   min-height: 100vh;
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 28px 48px 28px 24px;
-  width: min(500px, 100%);
+  align-items: stretch;
+  justify-content: flex-start;
+  padding: 0;
+  width: min(440px, 100%);
+  background: transparent;
 }
 
 .authStage .loginCard {
   width: 100%;
-  max-width: 420px;
-  padding: 22px 24px 18px;
-  border-radius: 22px;
-  background: rgba(8, 14, 26, 0.58);
-  border: 1px solid rgba(147, 197, 253, 0.28);
+  max-width: none;
+  min-height: 100%;
+  padding: 36px 32px;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  background: rgba(2, 6, 12, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    -10px 0 28px rgba(37, 99, 235, 0.16),
-    0 24px 60px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(22px);
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 18px 48px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(28px) saturate(120%);
+  -webkit-backdrop-filter: blur(28px) saturate(120%);
 }
 
 .authStage .cardBrand {
-  justify-content: flex-start;
-  margin-bottom: 14px;
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 8px;
+  text-align: center;
 }
 
 .authStage .cardBrandText strong {
   font-size: 1.05rem;
   letter-spacing: 0;
-  text-transform: lowercase;
   font-weight: 700;
 }
 
 .authStage .cardBrandText em {
   letter-spacing: 0.08em;
   color: #93c5fd;
+}
+
+.authStage .accessBadge {
+  display: flex;
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .accessBadge {
@@ -1206,15 +1243,15 @@
 }
 
 .authStage .formTitle {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   text-align: left;
-  font-size: 1.85rem;
+  font-size: 1.55rem;
   font-weight: 700;
   color: #fff;
 }
 
 .authStage .fieldLabel {
-  margin: 12px 0 0;
+  margin: 8px 0 0;
   color: rgba(226, 232, 240, 0.82);
   font-weight: 500;
 }
@@ -1229,7 +1266,7 @@
 }
 
 .authStage .input {
-  background: rgba(8, 12, 20, 0.72);
+  background: rgba(8, 14, 28, 0.38);
   border-color: rgba(148, 163, 184, 0.22);
   color: #f8fafc;
   font-weight: 500;
@@ -1255,7 +1292,7 @@
 }
 
 .authStage .button {
-  margin-top: 16px;
+  margin-top: 12px;
   border-radius: 10px;
   background: #2563eb;
   box-shadow: 0 10px 24px rgba(37, 99, 235, 0.38);
@@ -1267,8 +1304,8 @@
 }
 
 .cardFoot {
-  margin-top: 14px;
-  padding-top: 12px;
+  margin-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid rgba(148, 163, 184, 0.14);
   color: rgba(148, 163, 184, 0.9);
   font-size: 0.74rem;
@@ -1284,18 +1321,33 @@
   text-decoration: none;
 }
 
+.stageLogo {
+  position: absolute;
+  z-index: 4;
+  top: 34px;
+  left: 28px;
+}
+
+.stageLogo img {
+  width: 56px;
+  height: 56px;
+  display: block;
+}
+
 .heroPane {
   position: absolute;
   z-index: 2;
-  left: 6.5%;
-  top: 34%;
-  max-width: 540px;
+  left: 62%;
+  top: 17%;
+  width: min(460px, 36vw);
+  max-width: 460px;
+  transform: translateX(-50%);
   pointer-events: none;
 }
 
 .heroPane h2 {
   margin: 0 0 12px;
-  font-size: clamp(1.45rem, 2vw, 1.9rem);
+  font-size: clamp(1.2rem, 1.55vw, 1.5rem);
   line-height: 1.25;
   font-weight: 650;
   color: #fff;
@@ -1305,7 +1357,7 @@
   margin: 0 0 18px;
   color: rgba(226, 232, 240, 0.78);
   line-height: 1.55;
-  font-size: 0.95rem;
+  font-size: 0.84rem;
 }
 
 .heroPane a {
@@ -1363,17 +1415,28 @@
 
   .loginPane {
     position: relative;
+    left: auto;
     right: auto;
     width: 100%;
     max-width: 100%;
-    padding: 20px 16px 72px;
-    align-items: flex-start;
+    padding: 0;
+    background: transparent;
+    align-items: stretch;
     justify-content: center;
     box-sizing: border-box;
+    height: auto;
+    min-height: 100vh;
   }
 
   .authStage .loginCard {
     max-width: 100%;
+    min-height: 100vh;
+    border-radius: 0;
+  }
+
+  .stageLogo {
+    top: 16px;
+    left: 16px;
   }
 
   .heroPane {
@@ -1382,7 +1445,8 @@
     top: auto;
     width: 100%;
     max-width: none;
-    padding: 28px 18px 20px;
+    transform: none;
+    padding: 72px 18px 20px;
     box-sizing: border-box;
   }
 
