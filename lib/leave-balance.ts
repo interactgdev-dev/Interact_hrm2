@@ -12,6 +12,22 @@ import {
 } from "@/lib/leave-categories";
 import { getDateStringInTimeZone } from "@/lib/timezone";
 
+/**
+ * Probation annual allowance is 3. A stored adjustment of +17 or more is a leftover
+ * 20-day balance edit (20 - 3) and would keep remaining stuck at 3 after approved leave.
+ * Smaller HR edits stay in force.
+ */
+export function effectiveAnnualBalanceAdjustment(
+  employmentStatus: unknown,
+  adjustment: unknown,
+): number {
+  const adj = Number(adjustment);
+  const n = Number.isFinite(adj) ? adj : 0;
+  const status = String(employmentStatus || "").toLowerCase();
+  if (status.includes("probation") && n >= 17) return 0;
+  return n;
+}
+
 function pickLatestAllowanceRow(rows: any[]): any | null {
   if (!Array.isArray(rows) || rows.length === 0) return null;
   let best = rows[0];
@@ -107,8 +123,9 @@ export async function getEmployeeLeaveBalance(
     const paternityAllowance = PATERNITY_ALLOWANCE;
     const leaveCycleStart = getLeaveCycleStartYmd(job?.joined_date || null);
 
-    // Always apply latest stored HR adjustment (must match Balances page after refresh).
-    const annualBalanceAdjustment = Number(
+    // Apply latest stored HR adjustment, except leftover probation +17/+18 edits.
+    const annualBalanceAdjustment = effectiveAnnualBalanceAdjustment(
+      effectiveStatus,
       customAllowance?.annual_balance_adjustment ?? 0,
     );
     const bereavementBalanceAdjustment = Number(

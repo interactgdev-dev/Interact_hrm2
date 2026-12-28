@@ -11,6 +11,7 @@ import {
   normalizeEmployeeGender,
 } from "../../../lib/leave-categories";
 import { getDateStringInTimeZone } from "../../../lib/timezone";
+import { effectiveAnnualBalanceAdjustment } from "@/lib/leave-balance";
 
 function parseLeaveDays(value: unknown): number {
   const n = Number(value);
@@ -227,8 +228,11 @@ export async function GET(req: NextRequest) {
       };
       const cycleStart = cycleStartByEmployee.get(empId) || null;
       const ela = allowanceByEmp.get(empId);
-      // Always apply latest stored HR adjustment on Balances (edits must survive refresh).
-      const annualAdjustment = Number(ela?.annual_balance_adjustment || 0);
+      // Apply latest stored HR adjustment, except leftover probation +17/+18 edits.
+      const annualAdjustment = effectiveAnnualBalanceAdjustment(
+        emp.employment_status,
+        ela?.annual_balance_adjustment || 0,
+      );
       const bereavementAdjustment = Number(
         ela?.bereavement_balance_adjustment || 0,
       );
