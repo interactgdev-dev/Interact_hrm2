@@ -358,11 +358,31 @@ const SIDEBAR_GROUPS: SidebarGroupDef[] = [
     iconFor: (tab) =>
       pathBase(tab.path).includes("shift-management") ? <FaClock /> : <FaCalendarCheck />,
   },
+  {
+    key: "payroll",
+    name: "Payroll",
+    icon: <FaWallet />,
+    order: [
+      "/employee-dashboard/monthly-payroll",
+      "/employee-dashboard/loan-advance",
+    ],
+    iconFor: (tab) =>
+      pathBase(tab.path).includes("loan-advance") ? <FaClipboardList /> : <FaFileAlt />,
+  },
 ];
 
-function groupForTab(tab: NavTab) {
+function groupForTab(tab: NavTab, tabs: NavTab[]) {
   const p = pathBase(tab.path);
-  return SIDEBAR_GROUPS.find((group) => group.order.includes(p)) || null;
+  const group = SIDEBAR_GROUPS.find((item) => item.order.includes(p)) || null;
+  if (!group) return null;
+  // Regular employees keep the personal Loan & Advance tab. Payroll group is HR-only.
+  if (group.key === "payroll") {
+    const hasMonthlyPayroll = tabs.some(
+      (item) => pathBase(item.path) === "/employee-dashboard/monthly-payroll",
+    );
+    if (!hasMonthlyPayroll) return null;
+  }
+  return group;
 }
 
 function collectGroupTabs(tabs: NavTab[], group: SidebarGroupDef) {
@@ -426,7 +446,7 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const inserted = new Set<string>();
   const rows: React.ReactNode[] = [];
   tabs.forEach((tab, idx) => {
-    const group = groupForTab(tab);
+    const group = groupForTab(tab, tabs);
     if (group) {
       if (inserted.has(group.key)) return;
       const groupTabs = collectGroupTabs(tabs, group);
