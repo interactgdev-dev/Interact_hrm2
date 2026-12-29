@@ -407,8 +407,8 @@ export default function ShiftManagementPage() {
   };
 
   const handleUpdateShift = async () => {
-    if (!editAssignmentId) {
-      toastError("Assignment ID is required");
+    if (!editingId) {
+      toastError("Employee is required");
       return;
     }
     if (!editStartTime || !editEndTime) {
@@ -422,6 +422,7 @@ export default function ShiftManagementPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: editAssignmentId,
+          employee_id: editingId,
           shift_name: editShiftName,
           start_time: editStartTime,
           end_time: editEndTime,
@@ -587,7 +588,7 @@ export default function ShiftManagementPage() {
       const res = await fetch("/api/hrm-shifts-assignments", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: emp.assignment_id }),
+        body: JSON.stringify({ id: emp.assignment_id, employee_id: emp.id }),
       });
 
       const data = await res.json();

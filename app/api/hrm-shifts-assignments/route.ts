@@ -34,6 +34,68 @@ function todayKarachi(): string {
   return getDateStringInTimeZone(new Date(), SERVER_TIMEZONE) || new Date().toISOString().slice(0, 10);
 }
 
+function parseEmployeeId(value: unknown): number | null {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function isCompleteAssignment(a: any) {
+  return Boolean(a?.shift_name && a?.start_time && a?.end_time);
+}
+
+function assignmentIsBetter(a: any, b: any) {
+  const aOk = isCompleteAssignment(a) ? 0 : 1;
+  const bOk = isCompleteAssignment(b) ? 0 : 1;
+  if (aOk !== bOk) return aOk < bOk;
+  const da = assignmentDateKey(a.assigned_date);
+  const db = assignmentDateKey(b.assigned_date);
+  if (da !== db) return da > db;
+  const ua = updatedAtMs(a.updated_at || a.created_at);
+  const ub = updatedAtMs(b.updated_at || b.created_at);
+  if (ua !== ub) return ua > ub;
+  return Number(a.id || 0) > Number(b.id || 0);
+}
+
+function pickLatestAssignment(rows: any[]) {
+  let best: any = null;
+  for (const row of rows || []) {
+    if (!best || assignmentIsBetter(row, best)) best = row;
+  }
+  return best;
+}
+
+async function loadAssignmentsForEmployee(empId: number) {
+  const [rows] = (await query(
+    `SELECT id, employee_id, shift_name, start_time, end_time, assigned_date, allow_overtime, created_at, updated_at
+     FROM shift_assignments
+     WHERE employee_id = ? OR employee_id = ?`,
+    [empId, String(empId)],
+  )) as any;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** Assignment ids are not unique on Mongo, so never resolve a row by id alone. */
+async function resolveEmployeeIdForAssignment(
+  assignmentId: unknown,
+  employeeId: unknown,
+): Promise<number | null> {
+  const empId = parseEmployeeId(employeeId);
+  if (empId) return empId;
+  if (assignmentId == null || assignmentId === "") return null;
+  const [rows] = (await query(
+    `SELECT employee_id FROM shift_assignments WHERE id = ?`,
+    [assignmentId],
+  )) as any;
+  const ids = [
+    ...new Set(
+      (Array.isArray(rows) ? rows : [])
+        .map((row: { employee_id?: unknown }) => parseEmployeeId(row.employee_id))
+        .filter((id: number | null): id is number => id != null),
+    ),
+  ];
+  return ids.length === 1 ? ids[0] : null;
+}
+
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate",
   Pragma: "no-cache",
@@ -86,28 +148,12 @@ export async function GET(req: NextRequest) {
        FROM shift_assignments`,
     )) as any;
 
-    const isComplete = (a: any) =>
-      Boolean(a?.shift_name && a?.start_time && a?.end_time);
-    const betterThan = (a: any, b: any) => {
-      const aOk = isComplete(a) ? 0 : 1;
-      const bOk = isComplete(b) ? 0 : 1;
-      if (aOk !== bOk) return aOk < bOk;
-      const da = assignmentDateKey(a.assigned_date);
-      const db = assignmentDateKey(b.assigned_date);
-      if (da !== db) return da > db;
-      // Same assigned_date: newest edit wins (timing update after refresh).
-      const ua = updatedAtMs(a.updated_at || a.created_at);
-      const ub = updatedAtMs(b.updated_at || b.created_at);
-      if (ua !== ub) return ua > ub;
-      return Number(a.id || 0) > Number(b.id || 0);
-    };
-
     const bestByEmp = new Map<string, any>();
     for (const row of assignRows || []) {
       const empId = String(row.employee_id ?? "").trim();
       if (!empId) continue;
       const prev = bestByEmp.get(empId);
-      if (!prev || betterThan(row, prev)) bestByEmp.set(empId, row);
+      if (!prev || assignmentIsBetter(row, prev)) bestByEmp.set(empId, row);
     }
 
     const employees = (empRows || []).map((e: any) => {
@@ -298,17 +344,22 @@ export async function PATCH(req: NextRequest) {
       const allowOTValue = allow_overtime ? 1 : 0;
 
       for (const empId of targetEmployeeIds) {
-        const [latestAssignment] = (await query(
-          `SELECT id FROM shift_assignments WHERE employee_id = ? ORDER BY assigned_date DESC, id DESC LIMIT 1`,
-          [empId]
-        )) as any;
-
-        if (latestAssignment.length > 0) {
+        const latest = pickLatestAssignment(await loadAssignmentsForEmployee(empId));
+        if (!latest) continue;
+        const latestDate = assignmentDateKey(latest.assigned_date);
+        if (latestDate) {
           await query(
             `UPDATE shift_assignments
              SET allow_overtime = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?`,
-            [allowOTValue, latestAssignment[0].id]
+             WHERE employee_id = ? AND assigned_date = ?`,
+            [allowOTValue, empId, latestDate],
+          );
+        } else {
+          await query(
+            `UPDATE shift_assignments
+             SET allow_overtime = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE employee_id = ? AND id = ?`,
+            [allowOTValue, empId, latest.id],
           );
         }
       }
@@ -316,76 +367,66 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: true, updated: targetEmployeeIds.length });
     }
 
-    if (!id) {
+    const targetEmployeeId = await resolveEmployeeIdForAssignment(id, employee_id);
+    if (!targetEmployeeId) {
       return NextResponse.json(
-        { success: false, error: "Assignment ID is required" },
-        { status: 400 }
+        {
+          success: false,
+          error: id
+            ? "employee_id is required because this assignment id is shared or missing"
+            : "employee_id is required",
+        },
+        { status: 400 },
       );
     }
 
-    const [existingAssignmentRows] = (await query(
-      `SELECT id, employee_id, shift_name, start_time, end_time, assigned_date, allow_overtime
-       FROM shift_assignments
-       WHERE id = ?
-       LIMIT 1`,
-      [id]
-    )) as any;
+    const employeeAssignments = await loadAssignmentsForEmployee(targetEmployeeId);
+    const existingAssignment =
+      (id != null && id !== ""
+        ? employeeAssignments.find((row: any) => String(row.id) === String(id))
+        : null) || pickLatestAssignment(employeeAssignments);
 
-    if (existingAssignmentRows.length === 0) {
-      return NextResponse.json(
-        { success: false, error: "Assignment not found" },
-        { status: 404 }
-      );
-    }
-
-    const existingAssignment = existingAssignmentRows[0];
-    const currentAssignedDate = assignmentDateKey(existingAssignment.assigned_date);
+    const currentAssignedDate = assignmentDateKey(existingAssignment?.assigned_date);
     const effectiveDate = assigned_date
       ? assignmentDateKey(assigned_date) || String(assigned_date).slice(0, 10)
       : todayKarachi();
 
-    const nextShiftName = shift_name !== undefined ? shift_name : existingAssignment.shift_name;
-    const nextStartTime = start_time !== undefined ? start_time : existingAssignment.start_time;
-    const nextEndTime = end_time !== undefined ? end_time : existingAssignment.end_time;
+    const nextShiftName = shift_name !== undefined ? shift_name : existingAssignment?.shift_name;
+    const nextStartTime = start_time !== undefined ? start_time : existingAssignment?.start_time;
+    const nextEndTime = end_time !== undefined ? end_time : existingAssignment?.end_time;
     const nextAllowOvertime = allow_overtime !== undefined
       ? (allow_overtime ? 1 : 0)
-      : existingAssignment.allow_overtime;
+      : existingAssignment?.allow_overtime;
+
+    if (!nextShiftName || !nextStartTime || !nextEndTime) {
+      return NextResponse.json(
+        { success: false, error: "Shift name, start time, and end time are required" },
+        { status: 400 },
+      );
+    }
 
     // Always write onto the latest assignment for this employee (or create
     // today's row). Updating a stale historical id left the list showing old
     // times until a full browser refresh picked another code path.
-    const [latestRows] = (await query(
-      `SELECT id, assigned_date
-       FROM shift_assignments
-       WHERE employee_id = ?
-       ORDER BY assigned_date DESC, id DESC
-       LIMIT 1`,
-      [existingAssignment.employee_id],
-    )) as any;
-    const latest = latestRows?.[0] || existingAssignment;
-    const latestDate = assignmentDateKey(latest.assigned_date);
-    const targetId = Number(latest.id || id);
+    const latest = pickLatestAssignment(employeeAssignments) || existingAssignment;
+    const latestDate = assignmentDateKey(latest?.assigned_date);
+    const targetId = Number(latest?.id || id || 0) || null;
 
-    if (latestDate && latestDate < effectiveDate) {
-      const [sameDayAssignmentRows] = (await query(
-        `SELECT id
-         FROM shift_assignments
-         WHERE employee_id = ? AND assigned_date = ?
-         ORDER BY id DESC
-         LIMIT 1`,
-        [existingAssignment.employee_id, effectiveDate]
-      )) as any;
+    if (!latest || (latestDate && latestDate < effectiveDate)) {
+      const sameDay = employeeAssignments.find(
+        (row: any) => assignmentDateKey(row.assigned_date) === effectiveDate,
+      );
 
-      if (sameDayAssignmentRows.length > 0) {
+      if (sameDay) {
         await query(
           `UPDATE shift_assignments
            SET shift_name = ?, start_time = ?, end_time = ?, allow_overtime = ?, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?`,
-          [nextShiftName, nextStartTime, nextEndTime, nextAllowOvertime, sameDayAssignmentRows[0].id]
+           WHERE employee_id = ? AND assigned_date = ?`,
+          [nextShiftName, nextStartTime, nextEndTime, nextAllowOvertime, targetEmployeeId, effectiveDate],
         );
         return NextResponse.json({
           success: true,
-          assignment_id: sameDayAssignmentRows[0].id,
+          assignment_id: sameDay.id,
           effective_from: effectiveDate,
           start_time: nextStartTime,
           end_time: nextEndTime,
@@ -398,10 +439,12 @@ export async function PATCH(req: NextRequest) {
         `INSERT INTO shift_assignments
          (employee_id, shift_name, start_time, end_time, assigned_date, allow_overtime)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [existingAssignment.employee_id, nextShiftName, nextStartTime, nextEndTime, effectiveDate, nextAllowOvertime]
+        [targetEmployeeId, nextShiftName, nextStartTime, nextEndTime, effectiveDate, nextAllowOvertime]
       );
+      const inserted = pickLatestAssignment(await loadAssignmentsForEmployee(targetEmployeeId));
       return NextResponse.json({
         success: true,
+        assignment_id: inserted?.id ?? null,
         effective_from: effectiveDate,
         preserved_history: true,
         start_time: nextStartTime,
@@ -411,12 +454,21 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
-    await query(
-      `UPDATE shift_assignments
-       SET shift_name = ?, start_time = ?, end_time = ?, allow_overtime = ?, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-      [nextShiftName, nextStartTime, nextEndTime, nextAllowOvertime, targetId]
-    );
+    if (latestDate) {
+      await query(
+        `UPDATE shift_assignments
+         SET shift_name = ?, start_time = ?, end_time = ?, allow_overtime = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE employee_id = ? AND assigned_date = ?`,
+        [nextShiftName, nextStartTime, nextEndTime, nextAllowOvertime, targetEmployeeId, latestDate],
+      );
+    } else {
+      await query(
+        `UPDATE shift_assignments
+         SET shift_name = ?, start_time = ?, end_time = ?, allow_overtime = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE employee_id = ? AND id = ?`,
+        [nextShiftName, nextStartTime, nextEndTime, nextAllowOvertime, targetEmployeeId, targetId],
+      );
+    }
 
     return NextResponse.json({
       success: true,
@@ -439,7 +491,7 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const body = await req.json();
-    const { id } = body;
+    const { id, employee_id } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -448,7 +500,21 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    await query(`DELETE FROM shift_assignments WHERE id = ?`, [id]);
+    const targetEmployeeId = await resolveEmployeeIdForAssignment(id, employee_id);
+    if (!targetEmployeeId) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "employee_id is required because this assignment id is shared or missing",
+        },
+        { status: 400 },
+      );
+    }
+
+    await query(`DELETE FROM shift_assignments WHERE employee_id = ? AND id = ?`, [
+      targetEmployeeId,
+      id,
+    ]);
 
     return NextResponse.json({ success: true });
   } catch (error: any) {
