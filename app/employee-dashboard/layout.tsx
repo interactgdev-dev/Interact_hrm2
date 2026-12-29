@@ -322,6 +322,7 @@ const SIDEBAR_GROUPS: SidebarGroupDef[] = [
     name: "Summaries",
     icon: <FaClipboardList />,
     order: [
+      "/employee-dashboard/monthly-attendance",
       "/employee-dashboard/summaries",
       "/employee-dashboard/summaries/break",
       "/employee-dashboard/summaries/prayer",
@@ -329,6 +330,7 @@ const SIDEBAR_GROUPS: SidebarGroupDef[] = [
     iconFor: (tab) => {
       const p = pathBase(tab.path);
       if (p.endsWith("/break") || p.endsWith("/prayer")) return <FaCoffee />;
+      if (p.includes("monthly-attendance")) return <FaFileAlt />;
       return <FaClipboardList />;
     },
   },
