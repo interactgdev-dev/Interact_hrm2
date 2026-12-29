@@ -36,6 +36,7 @@ import {
   FaClock,
   FaUserPlus,
   FaListAlt,
+  FaFolderOpen,
 } from "react-icons/fa";
 import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 
@@ -368,6 +369,22 @@ const SIDEBAR_GROUPS: SidebarGroupDef[] = [
     ],
     iconFor: (tab) =>
       pathBase(tab.path).includes("loan-advance") ? <FaClipboardList /> : <FaFileAlt />,
+  },
+  {
+    key: "documents",
+    name: "Employee Documents",
+    icon: <FaClipboardList />,
+    order: [
+      "/employee-dashboard/employee-document-checklist",
+      "/employee-dashboard/employee-files",
+      "/employee-dashboard/formats-library",
+    ],
+    iconFor: (tab) => {
+      const p = pathBase(tab.path);
+      if (p.includes("employee-files")) return <FaFolderOpen />;
+      if (p.includes("formats-library")) return <FaFileAlt />;
+      return <FaClipboardList />;
+    },
   },
 ];
 
