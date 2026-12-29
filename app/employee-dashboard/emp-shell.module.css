@@ -267,6 +267,72 @@
   overflow-x: hidden !important;
 }
 
+.navDropdownBlock {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.navDropdownPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 auto;
+  margin: 2px 0 8px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: rgba(8, 15, 28, 0.85);
+  border: 1px solid rgba(20, 184, 166, 0.2);
+}
+
+.navSubItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 10px 8px 28px;
+  margin: 0;
+  border-radius: 8px;
+  color: #e2e8f0 !important;
+  text-decoration: none;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+}
+
+.navSubItem:hover {
+  background: rgba(20, 184, 166, 0.12) !important;
+  color: #fff !important;
+}
+
+.navSubItemActive {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #fff !important;
+  font-weight: 650;
+  box-shadow: inset 3px 0 0 #00c2cb;
+}
+
+.navSubIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  font-size: 0.95rem;
+  color: #5eead4;
+  flex-shrink: 0;
+}
+
+.navSubLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .navItemPdf {
   background: transparent !important;
   color: #f0f0f0 !important;

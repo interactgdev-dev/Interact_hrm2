@@ -32,7 +32,10 @@ import {
   FaIdCard,
   FaLock,
   FaUnlock,
+  FaCalendarCheck,
+  FaClock,
 } from "react-icons/fa";
+import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 
 const EMP_SIDEBAR_LOCK_KEY = "hrm-emp-sidebar-locked";
 import styles from "../layout-dashboard.module.css";
@@ -298,11 +301,160 @@ function matchesTabQuery(name: string, rawQuery: string) {
   return n.split(/[^a-z0-9]+/).filter(Boolean).some((word) => word.startsWith(q));
 }
 
+function pathBase(p: string) {
+  return String(p || "").split("?")[0];
+}
+
+function isShiftsTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  return (
+    p === "/employee-dashboard/shift-scheduler" ||
+    p === "/employee-dashboard/shift-management"
+  );
+}
+
+const SHIFT_TAB_ORDER = [
+  "/employee-dashboard/shift-scheduler",
+  "/employee-dashboard/shift-management",
+];
+
+function collectShiftTabs(tabs: NavTab[]) {
+  return tabs
+    .filter(isShiftsTab)
+    .map((tab) => ({
+      ...tab,
+      icon: pathBase(tab.path).includes("shift-management") ? <FaClock /> : <FaCalendarCheck />,
+    }))
+    .sort(
+      (a, b) =>
+        SHIFT_TAB_ORDER.indexOf(pathBase(a.path)) - SHIFT_TAB_ORDER.indexOf(pathBase(b.path)),
+    );
+}
+
 function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [query, setQuery] = React.useState("");
-  const visibleTabs = tabs.filter((tab) => matchesTabQuery(tab.name, query));
+  const [shiftsOpen, setShiftsOpen] = React.useState(false);
+  const shiftTabs = React.useMemo(() => collectShiftTabs(tabs), [tabs]);
+  const searching = Boolean(query.trim());
+  const parentMatch = matchesTabQuery("Shifts", query);
+  const visibleShiftTabs = !searching || parentMatch
+    ? shiftTabs
+    : shiftTabs.filter((tab) => matchesTabQuery(tab.name, query));
+  const showShifts = shiftTabs.length > 0 && (!searching || parentMatch || visibleShiftTabs.length > 0);
+  const childActive = shiftTabs.some((tab) => navTabIsActive(pathname, searchParams, tab.path));
+  const shiftsExpanded = searching ? showShifts : shiftsOpen || childActive;
+
+  React.useEffect(() => {
+    if (childActive) setShiftsOpen(true);
+  }, [childActive]);
+
+  const renderFlatLink = (tab: NavTab, idx: number) => {
+    const isActive = navTabIsActive(pathname, searchParams, tab.path);
+    return (
+      <Link
+        key={tab.path || idx}
+        href={tab.path}
+        prefetch={false}
+        className={
+          isActive
+            ? `${styles.navItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
+            : `${styles.navItem} ${empStyles.navItemPdf}`
+        }
+        onClick={(e) => {
+          // Soft client nav — layout stays mounted so sidebar does not reload.
+          // Leave Ledger: always land on Overview when opened from the sidebar
+          // (even if already on this page with ?tab=apply|requests).
+          if (tab.path === "/employee-dashboard/leave-ledger") {
+            const currentTab = searchParams?.get("tab");
+            if (isActive && (!currentTab || currentTab === "overview")) {
+              e.preventDefault();
+            }
+            return;
+          }
+          if (isActive) {
+            e.preventDefault();
+          }
+        }}
+      >
+        <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{tab.icon}</span>
+        {tab.name === "Employee Dashboard" ? (
+          <span className={`${empStyles.navLabelPdf} ${empStyles.navLabelStacked}`}>
+            <span className={empStyles.navLabelLine}>Employee</span>
+            <span className={empStyles.navLabelLine}>Dashboard</span>
+          </span>
+        ) : (
+          <span className={empStyles.navLabelPdf}>{tab.name}</span>
+        )}
+      </Link>
+    );
+  };
+
+  let shiftsInserted = false;
+  const rows: React.ReactNode[] = [];
+  tabs.forEach((tab, idx) => {
+    if (isShiftsTab(tab)) {
+      if (shiftsInserted || !showShifts) return;
+      shiftsInserted = true;
+      rows.push(
+        <div key="shifts-group" className={empStyles.navDropdownBlock}>
+          <div
+            className={`${styles.navItem} ${empStyles.navItemPdf} ${
+              shiftsExpanded || childActive ? styles.navItemOpen : ""
+            }`}
+            onClick={() => setShiftsOpen((open) => !open)}
+            role="button"
+            tabIndex={0}
+            aria-expanded={shiftsExpanded}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                setShiftsOpen((open) => !open);
+              }
+            }}
+          >
+            <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>
+              <FaCalendarCheck />
+            </span>
+            <span className={empStyles.navLabelPdf}>Shifts</span>
+            <span className={styles.navChevron}>
+              {shiftsExpanded ? <FiChevronDown /> : <FiChevronRight />}
+            </span>
+          </div>
+          {shiftsExpanded ? (
+            <div className={empStyles.navDropdownPanel}>
+              {visibleShiftTabs.map((sub) => {
+                const isActive = navTabIsActive(pathname, searchParams, sub.path);
+                return (
+                  <Link
+                    key={sub.path}
+                    href={sub.path}
+                    prefetch={false}
+                    className={
+                      isActive
+                        ? `${empStyles.navSubItem} ${empStyles.navSubItemActive}`
+                        : empStyles.navSubItem
+                    }
+                    onClick={(e) => {
+                      if (isActive) e.preventDefault();
+                    }}
+                  >
+                    <span className={empStyles.navSubIcon}>{sub.icon}</span>
+                    <span className={empStyles.navSubLabel}>{sub.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>,
+      );
+      return;
+    }
+    if (!matchesTabQuery(tab.name, query)) return;
+    rows.push(renderFlatLink(tab, idx));
+  });
+
   return (
     <div className={empStyles.sidebarNavShell}>
       <label className={empStyles.sidebarSearch}>
@@ -316,51 +468,12 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
           aria-label="Search"
         />
       </label>
-    <nav className={`${styles.nav} ${styles.navEmployee} ${empStyles.sidebarNav}`}>
-      {visibleTabs.map((tab, idx) => {
-        const isActive = navTabIsActive(pathname, searchParams, tab.path);
-        return (
-          <Link
-            key={tab.path || idx}
-            href={tab.path}
-            prefetch={false}
-            className={
-              isActive
-                ? `${styles.navItem} ${styles.navItemActive} ${empStyles.navItemPdf} ${empStyles.navItemPdfActive}`
-                : `${styles.navItem} ${empStyles.navItemPdf}`
-            }
-            onClick={(e) => {
-              // Soft client nav — layout stays mounted so sidebar does not reload.
-              // Leave Ledger: always land on Overview when opened from the sidebar
-              // (even if already on this page with ?tab=apply|requests).
-              if (tab.path === "/employee-dashboard/leave-ledger") {
-                const currentTab = searchParams?.get("tab");
-                if (isActive && (!currentTab || currentTab === "overview")) {
-                  e.preventDefault();
-                }
-                return;
-              }
-              if (isActive) {
-                e.preventDefault();
-              }
-            }}
-          >
-            <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{tab.icon}</span>
-            {tab.name === "Employee Dashboard" ? (
-              <span className={`${empStyles.navLabelPdf} ${empStyles.navLabelStacked}`}>
-                <span className={empStyles.navLabelLine}>Employee</span>
-                <span className={empStyles.navLabelLine}>Dashboard</span>
-              </span>
-            ) : (
-              <span className={empStyles.navLabelPdf}>{tab.name}</span>
-            )}
-          </Link>
-        );
-      })}
-      {query.trim() && visibleTabs.length === 0 ? (
-        <p className={empStyles.sidebarSearchEmpty}>No tabs match “{query.trim()}”</p>
-      ) : null}
-    </nav>
+      <nav className={`${styles.nav} ${styles.navEmployee} ${empStyles.sidebarNav}`}>
+        {rows}
+        {searching && rows.length === 0 ? (
+          <p className={empStyles.sidebarSearchEmpty}>No tabs match “{query.trim()}”</p>
+        ) : null}
+      </nav>
     </div>
   );
 }
