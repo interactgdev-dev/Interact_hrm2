@@ -2362,6 +2362,14 @@ export default function MonthlyAttendancePage() {
       let dayIsLate = false;
       let dayLateMinutes = 0;
       let record: any = null;
+      const workingDay = isWorkingDay(dateKey);
+      const leaveKind = workingDay
+        ? approvedLeaveOnDay(
+            approvedLeavesMap,
+            employee.employeeId,
+            dateKey,
+          )
+        : null;
 
       if (dayRecords.length > 0) {
         const agg = aggregateDayPunches(dayRecords);
@@ -2382,12 +2390,6 @@ export default function MonthlyAttendancePage() {
         dayIsLate = Boolean(dayStatus.isLate);
         dayLateMinutes = dayStatus.lateMinutes || 0;
       } else {
-        const workingDay = isWorkingDay(dateKey);
-        const leaveKind = approvedLeaveOnDay(
-          approvedLeavesMap,
-          employee.employeeId,
-          dateKey,
-        );
         autoStatusLabel = emptyWorkingDayStatus(
           dateKey,
           workingDay,
@@ -2399,13 +2401,24 @@ export default function MonthlyAttendancePage() {
         effectiveDayOverride(employee.employeeId, dateKey, dayRecords) ||
         overrideStatusFor(employee.employeeId, dateKey);
       const isManual = Boolean(override);
-      const statusLabel = normalizeAttendanceStatus(override || autoStatusLabel);
-      const statusColor = uiStatusTextColor(statusLabel);
+      // Approved leave wins over auto punch status. Manual (M) override still wins.
+      const leaveAtt =
+        !isManual && leaveKind ? attendanceFromApprovedLeaveDay(leaveKind) : null;
+      const statusLabel = normalizeAttendanceStatus(
+        override || leaveAtt?.statusLabel || autoStatusLabel,
+      );
+      const statusColor = leaveAtt
+        ? leaveAtt.statusColor
+        : uiStatusTextColor(statusLabel);
       let deduction = "";
       let tardyDisplay: number | string = "";
 
-      // Manual Tardy always increments the month count (even with no clock-in / not auto-late).
-      if (statusLabel === "Tardy" && (isManual || dayIsLate)) {
+      // Leave day: no Tardy count, even if the employee punched late.
+      if (leaveAtt) {
+        tardyDisplay = "";
+        deduction = leaveAtt.deduction;
+      } else if (statusLabel === "Tardy" && (isManual || dayIsLate)) {
+        // Manual Tardy always increments the month count (even with no clock-in / not auto-late).
         if (inSelectedMonth) {
           runningLate += 1;
           tardyDisplay = runningLate;

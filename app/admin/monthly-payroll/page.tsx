@@ -1498,19 +1498,36 @@ export default function MonthlyAttendancePage() {
         });
 
         const autoStatusLabel = normalizeAttendanceStatus(dayStatus.statusLabel);
+        const empIdForLeave = String(
+          employee.attendanceRecord?.employee_id ?? "",
+        );
         const override = lookupByEmployeeId(
           statusOverrides,
-          employee.attendanceRecord?.employee_id,
+          empIdForLeave,
         )?.[dateKey];
         const isManual = Boolean(override);
-        const statusLabel = override || autoStatusLabel;
+        const workingDay = isWorkingDay(dateKey);
+        const leaveKind =
+          workingDay && empIdForLeave
+            ? approvedLeaveOnDay(approvedLeavesMap, empIdForLeave, dateKey)
+            : null;
+        // Approved leave wins over auto punch status. Manual override still wins.
+        const leaveAtt =
+          !isManual && leaveKind
+            ? attendanceFromApprovedLeaveDay(leaveKind)
+            : null;
+        const statusLabel =
+          override || leaveAtt?.statusLabel || autoStatusLabel;
         let deduction = "";
         let tardyDisplay: number | string = "";
 
         const inSelectedMonth =
           (!fromDate || dateKey >= fromDate) && (!toDate || dateKey <= toDate);
 
-        if (statusLabel === "Tardy" && (dayStatus.isLate || isManual)) {
+        // Leave day: no Tardy count, even if the employee punched late.
+        if (leaveAtt) {
+          deduction = leaveAtt.deduction;
+        } else if (statusLabel === "Tardy" && (dayStatus.isLate || isManual)) {
           if (inSelectedMonth) {
             runningLate += 1;
             tardyDisplay = runningLate;
@@ -1530,7 +1547,7 @@ export default function MonthlyAttendancePage() {
         employee.dateMeta[dateKey] = {
           runningLate: tardyDisplay,
           statusLabel,
-          statusColor: "#4A5568",
+          statusColor: leaveAtt ? leaveAtt.statusColor : "#4A5568",
           deduction,
         };
       });
@@ -1571,6 +1588,8 @@ export default function MonthlyAttendancePage() {
     statusOverrides,
     fromDate,
     toDate,
+    approvedLeavesMap,
+    calendarOverrides,
   ]);
 
   // Calculate total overtime (extra hours) for the SELECTED MONTH — same rules as Monthly Attendance
