@@ -2,7 +2,6 @@
 import React from "react";
 import { useRouter } from "next/navigation";
 import LayoutDashboard from "../layout-dashboard";
-import { AdminTabSearch } from "./AdminTabSearch";
 import styles from "./dashboard.module.css";
 import { EmployeeAvatar } from "../components/EmployeeAvatar";
 import { employeeInitials } from "../../lib/employee-photo-shared";
@@ -782,7 +781,6 @@ export default function DashboardPage() {
   return (
     <LayoutDashboard>
       <div className={styles.page}>
-        <AdminTabSearch />
         <div className={styles.headerBanner}>
           <div className={styles.dateChip}>
             <span className={styles.dateChipDot} />

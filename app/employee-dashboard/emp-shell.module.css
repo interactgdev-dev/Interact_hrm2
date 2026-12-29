@@ -203,6 +203,60 @@
   margin-top: 1px;
 }
 
+.sidebarNavShell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+}
+
+.sidebarSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 10px 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(94, 234, 212, 0.18);
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
+}
+
+.sidebarSearchIcon {
+  color: #5eead4;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+.sidebarSearchInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f1f5f9;
+  font-size: 0.8125rem;
+  font-family: inherit;
+  line-height: 1.3;
+}
+
+.sidebarSearchInput::placeholder {
+  color: #94a3b8;
+}
+
+.sidebarSearchEmpty {
+  margin: 8px 4px 0;
+  padding: 0 6px;
+  font-size: 0.75rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
 .sidebarNav {
   flex: 1 1 auto !important;
   min-height: 0 !important;

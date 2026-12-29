@@ -290,12 +290,34 @@ const PREFETCH_PATHS = [
   "/employee-dashboard/employee-document-checklist",
 ];
 
+function matchesTabQuery(name: string, rawQuery: string) {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const n = String(name || "").toLowerCase();
+  if (n === q || n.startsWith(q)) return true;
+  return n.split(/[^a-z0-9]+/).filter(Boolean).some((word) => word.startsWith(q));
+}
+
 function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [query, setQuery] = React.useState("");
+  const visibleTabs = tabs.filter((tab) => matchesTabQuery(tab.name, query));
   return (
+    <div className={empStyles.sidebarNavShell}>
+      <label className={empStyles.sidebarSearch}>
+        <FaSearch className={empStyles.sidebarSearchIcon} aria-hidden />
+        <input
+          type="search"
+          className={empStyles.sidebarSearchInput}
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search"
+        />
+      </label>
     <nav className={`${styles.nav} ${styles.navEmployee} ${empStyles.sidebarNav}`}>
-      {tabs.map((tab, idx) => {
+      {visibleTabs.map((tab, idx) => {
         const isActive = navTabIsActive(pathname, searchParams, tab.path);
         return (
           <Link
@@ -335,7 +357,11 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
           </Link>
         );
       })}
+      {query.trim() && visibleTabs.length === 0 ? (
+        <p className={empStyles.sidebarSearchEmpty}>No tabs match “{query.trim()}”</p>
+      ) : null}
     </nav>
+    </div>
   );
 }
 
