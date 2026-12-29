@@ -34,6 +34,8 @@ import {
   FaUnlock,
   FaCalendarCheck,
   FaClock,
+  FaUserPlus,
+  FaListAlt,
 } from "react-icons/fa";
 import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 
@@ -305,29 +307,56 @@ function pathBase(p: string) {
   return String(p || "").split("?")[0];
 }
 
-function isShiftsTab(tab: NavTab) {
-  const p = pathBase(tab.path);
-  return (
-    p === "/employee-dashboard/shift-scheduler" ||
-    p === "/employee-dashboard/shift-management"
-  );
-}
+type SidebarGroupDef = {
+  key: string;
+  name: string;
+  icon: React.ReactNode;
+  order: string[];
+  iconFor: (tab: NavTab) => React.ReactNode;
+};
 
-const SHIFT_TAB_ORDER = [
-  "/employee-dashboard/shift-scheduler",
-  "/employee-dashboard/shift-management",
+const SIDEBAR_GROUPS: SidebarGroupDef[] = [
+  {
+    key: "onboard",
+    name: "Onboard",
+    icon: <FaUserPlus />,
+    order: [
+      "/employee-dashboard/add-employee",
+      "/employee-dashboard/employee-list",
+      "/employee-dashboard/employee-credentials",
+    ],
+    iconFor: (tab) => {
+      const p = pathBase(tab.path);
+      if (p.includes("employee-list")) return <FaListAlt />;
+      if (p.includes("credential")) return <FaKey />;
+      return <FaUserPlus />;
+    },
+  },
+  {
+    key: "shifts",
+    name: "Shifts",
+    icon: <FaCalendarCheck />,
+    order: [
+      "/employee-dashboard/shift-scheduler",
+      "/employee-dashboard/shift-management",
+    ],
+    iconFor: (tab) =>
+      pathBase(tab.path).includes("shift-management") ? <FaClock /> : <FaCalendarCheck />,
+  },
 ];
 
-function collectShiftTabs(tabs: NavTab[]) {
+function groupForTab(tab: NavTab) {
+  const p = pathBase(tab.path);
+  return SIDEBAR_GROUPS.find((group) => group.order.includes(p)) || null;
+}
+
+function collectGroupTabs(tabs: NavTab[], group: SidebarGroupDef) {
   return tabs
-    .filter(isShiftsTab)
-    .map((tab) => ({
-      ...tab,
-      icon: pathBase(tab.path).includes("shift-management") ? <FaClock /> : <FaCalendarCheck />,
-    }))
+    .filter((tab) => group.order.includes(pathBase(tab.path)))
+    .map((tab) => ({ ...tab, icon: group.iconFor(tab) }))
     .sort(
       (a, b) =>
-        SHIFT_TAB_ORDER.indexOf(pathBase(a.path)) - SHIFT_TAB_ORDER.indexOf(pathBase(b.path)),
+        group.order.indexOf(pathBase(a.path)) - group.order.indexOf(pathBase(b.path)),
     );
 }
 
@@ -335,20 +364,8 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [query, setQuery] = React.useState("");
-  const [shiftsOpen, setShiftsOpen] = React.useState(false);
-  const shiftTabs = React.useMemo(() => collectShiftTabs(tabs), [tabs]);
+  const [openMap, setOpenMap] = React.useState<Record<string, boolean>>({});
   const searching = Boolean(query.trim());
-  const parentMatch = matchesTabQuery("Shifts", query);
-  const visibleShiftTabs = !searching || parentMatch
-    ? shiftTabs
-    : shiftTabs.filter((tab) => matchesTabQuery(tab.name, query));
-  const showShifts = shiftTabs.length > 0 && (!searching || parentMatch || visibleShiftTabs.length > 0);
-  const childActive = shiftTabs.some((tab) => navTabIsActive(pathname, searchParams, tab.path));
-  const shiftsExpanded = searching ? showShifts : shiftsOpen || childActive;
-
-  React.useEffect(() => {
-    if (childActive) setShiftsOpen(true);
-  }, [childActive]);
 
   const renderFlatLink = (tab: NavTab, idx: number) => {
     const isActive = navTabIsActive(pathname, searchParams, tab.path);
@@ -391,40 +408,54 @@ function EmployeeSidebarNav({ tabs }: { tabs: NavTab[] }) {
     );
   };
 
-  let shiftsInserted = false;
+  const inserted = new Set<string>();
   const rows: React.ReactNode[] = [];
   tabs.forEach((tab, idx) => {
-    if (isShiftsTab(tab)) {
-      if (shiftsInserted || !showShifts) return;
-      shiftsInserted = true;
+    const group = groupForTab(tab);
+    if (group) {
+      if (inserted.has(group.key)) return;
+      const groupTabs = collectGroupTabs(tabs, group);
+      const parentMatch = matchesTabQuery(group.name, query);
+      const visibleChildren =
+        !searching || parentMatch
+          ? groupTabs
+          : groupTabs.filter((item) => matchesTabQuery(item.name, query));
+      const showGroup =
+        groupTabs.length > 0 && (!searching || parentMatch || visibleChildren.length > 0);
+      if (!showGroup) return;
+      inserted.add(group.key);
+      const childActive = groupTabs.some((item) =>
+        navTabIsActive(pathname, searchParams, item.path),
+      );
+      const expanded = searching ? true : Boolean(openMap[group.key]) || childActive;
       rows.push(
-        <div key="shifts-group" className={empStyles.navDropdownBlock}>
+        <div key={`${group.key}-group`} className={empStyles.navDropdownBlock}>
           <div
             className={`${styles.navItem} ${empStyles.navItemPdf} ${
-              shiftsExpanded || childActive ? styles.navItemOpen : ""
+              expanded || childActive ? styles.navItemOpen : ""
             }`}
-            onClick={() => setShiftsOpen((open) => !open)}
+            onClick={() =>
+              setOpenMap((current) => ({ ...current, [group.key]: !current[group.key] }))
+            }
             role="button"
             tabIndex={0}
-            aria-expanded={shiftsExpanded}
+            aria-expanded={expanded}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                setShiftsOpen((open) => !open);
+                setOpenMap((current) => ({ ...current, [group.key]: !current[group.key] }));
               }
             }}
           >
-            <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>
-              <FaCalendarCheck />
-            </span>
-            <span className={empStyles.navLabelPdf}>Shifts</span>
+            <span className={`${styles.navIcon} ${empStyles.navIconPdf}`}>{group.icon}</span>
+            <span className={empStyles.navLabelPdf}>{group.name}</span>
             <span className={styles.navChevron}>
-              {shiftsExpanded ? <FiChevronDown /> : <FiChevronRight />}
+              {expanded ? <FiChevronDown /> : <FiChevronRight />}
             </span>
           </div>
-          {shiftsExpanded ? (
+          {expanded ? (
             <div className={empStyles.navDropdownPanel}>
-              {visibleShiftTabs.map((sub) => {
+              {visibleChildren.map((sub) => {
                 const isActive = navTabIsActive(pathname, searchParams, sub.path);
                 return (
                   <Link
