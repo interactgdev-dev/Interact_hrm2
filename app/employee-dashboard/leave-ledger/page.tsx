@@ -283,6 +283,31 @@ function LeaveLedgerPageInner() {
     void load();
   }, [load]);
 
+  // Pick up approvals made while this page is open, like the dashboard does.
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${protocol}://${window.location.host}/api/ws`);
+      ws.onmessage = (evt) => {
+        try {
+          if (JSON.parse(evt.data.toString())?.type !== "leave_update") return;
+        } catch {
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(() => void load(), 800);
+      };
+    } catch {
+      /* live updates are optional */
+    }
+    return () => {
+      clearTimeout(timer);
+      ws?.close();
+    };
+  }, [load]);
+
   useEffect(() => {
     if (!leaveTypeOptions.some((c) => c.value === leaveType)) {
       setLeaveType(leaveTypeOptions[0]?.value || "annual");
@@ -306,23 +331,9 @@ function LeaveLedgerPageInner() {
     null;
   const cycleEnd = getLeaveCycleEndYmd(joinedDate);
 
-  const pendingPoolDays = useMemo(() => {
-    return leaves
-      .filter((l) => {
-        const st = String(l.status || "").toLowerCase();
-        if (st !== "pending") return false;
-        const cat = String(l.leave_category || "annual").toLowerCase();
-        return cat === "annual" || cat === "bereavement";
-      })
-      .reduce((s, l) => s + (Number(l.total_days) || 0), 0);
-  }, [leaves]);
-
-  const poolLeftDisplay = Math.max(0, annualBalance - pendingPoolDays);
+  // Balances come straight from /api/leave-balance (approved leaves only),
+  // the same source as the employee dashboard.
   /** Keep Used in sync with the remaining number shown above (allowance − left). */
-  const poolUsedDisplay = Math.max(
-    0,
-    Math.round((annualAllowance - poolLeftDisplay) * 2) / 2,
-  );
   const annualUsedDisplay = Math.max(
     0,
     Math.round((annualAllowance - annualBalance) * 2) / 2,
@@ -358,17 +369,8 @@ function LeaveLedgerPageInner() {
     100,
     (annualUsedDisplay / Math.max(1, annualAllowance)) * 100,
   );
-  const barBer = Math.min(
-    100 - barAnnual,
-    (bereavementUsedDisplay / Math.max(1, annualAllowance)) * 100,
-  );
-  const barPend = Math.min(
-    100 - barAnnual - barBer,
-    (pendingPoolDays / Math.max(1, annualAllowance)) * 100,
-  );
-
   const leftClass =
-    poolLeftDisplay < 2 ? styles.low : poolLeftDisplay < 5 ? styles.mid : "";
+    annualBalance < 2 ? styles.low : annualBalance < 5 ? styles.mid : "";
 
   const statusBadge =
     encash.status === "eligible" ? (
@@ -434,83 +436,23 @@ function LeaveLedgerPageInner() {
       };
     }
 
-    if (leaveType === "bereavement") {
-      const pendingBer = leaves
-        .filter(
-          (l) =>
-            String(l.status || "").toLowerCase() === "pending" &&
-            String(l.leave_category || "").toLowerCase() === "bereavement"
-        )
-        .reduce((s, l) => s + (Number(l.total_days) || 0), 0);
-      const avail = Math.max(0, bereavementBalance - pendingBer);
-      if (days > avail) {
-        return {
-          ok: false as const,
-          message: `Only ${fmtDays(avail)} bereavement day(s) left (cap ${BEREAVEMENT_ALLOWANCE}).`,
-          days,
-          err: true as const,
-        };
-      }
-      return {
-        ok: true as const,
-        days,
-        message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${BEREAVEMENT_ALLOWANCE} bereavement days.`,
-      };
-    }
-
-    if (leaveType === "maternity") {
-      const pendingMat = leaves
-        .filter(
-          (l) =>
-            String(l.status || "").toLowerCase() === "pending" &&
-            String(l.leave_category || "").toLowerCase() === "maternity",
-        )
-        .reduce((s, l) => s + (Number(l.total_days) || 0), 0);
-      const avail = Math.max(0, maternityBalance - pendingMat);
-      if (days > avail) {
-        return {
-          ok: false as const,
-          message: `Only ${fmtDays(avail)} maternity day(s) left.`,
-          days,
-          err: true as const,
-        };
-      }
-      return {
-        ok: true as const,
-        days,
-        message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(maternityAllowance)} maternity days.`,
-      };
-    }
-
-    if (leaveType === "paternity") {
-      const pendingPat = leaves
-        .filter(
-          (l) =>
-            String(l.status || "").toLowerCase() === "pending" &&
-            String(l.leave_category || "").toLowerCase() === "paternity",
-        )
-        .reduce((s, l) => s + (Number(l.total_days) || 0), 0);
-      const avail = Math.max(0, paternityBalance - pendingPat);
-      if (days > avail) {
-        return {
-          ok: false as const,
-          message: `Only ${fmtDays(avail)} paternity day(s) left.`,
-          days,
-          err: true as const,
-        };
-      }
-      return {
-        ok: true as const,
-        days,
-        message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(paternityAllowance)} paternity days.`,
-      };
-    }
-
-    const avail = Math.max(0, annualBalance - pendingPoolDays);
+    const cat = titleCat(leaveType);
+    const label = cat.toLowerCase();
+    const [balance, allowance] =
+      cat === "Bereavement"
+        ? [bereavementBalance, BEREAVEMENT_ALLOWANCE]
+        : cat === "Maternity"
+          ? [maternityBalance, maternityAllowance]
+          : cat === "Paternity"
+            ? [paternityBalance, paternityAllowance]
+            : [annualBalance, annualAllowance];
+    // Only approved leaves count here, matching the balances shown above.
+    const avail = Math.max(0, balance);
     if (days > avail) {
+      const cap = cat === "Bereavement" ? ` (cap ${BEREAVEMENT_ALLOWANCE})` : "";
       return {
         ok: false as const,
-        message: `Only ${fmtDays(avail)} annual day(s) left (including pending).`,
+        message: `Only ${fmtDays(avail)} ${label} day(s) left${cap}.`,
         days,
         err: true as const,
       };
@@ -518,7 +460,7 @@ function LeaveLedgerPageInner() {
     return {
       ok: true as const,
       days,
-      message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · after this you'll have ${fmtDays(avail - days)} of ${fmtDays(annualAllowance)} annual days.`,
+      message: `${fmtDays(days)} day${days === 1 ? "" : "s"} · once approved you'll have ${fmtDays(avail - days)} of ${fmtDays(allowance)} ${label} days.`,
     };
   }, [
     fromDate,
@@ -533,7 +475,6 @@ function LeaveLedgerPageInner() {
     paternityAllowance,
     annualBalance,
     annualAllowance,
-    pendingPoolDays,
   ]);
 
   async function submitLeave() {
@@ -651,21 +592,16 @@ function LeaveLedgerPageInner() {
             </div>
 
             <div className={`${styles.card} ${styles.poolCard}`}>
-              <div className={styles.lbl}>Annual + bereavement pool</div>
+              <div className={styles.lbl}>Annual leave</div>
               <div className={`${styles.big} ${leftClass}`}>
-                {fmtDays(poolLeftDisplay)}
+                {fmtDays(annualBalance)}
                 <small> of {fmtDays(annualAllowance)} days left</small>
               </div>
               <div className={styles.bar} aria-hidden>
                 <i className={styles.segAnnual} style={{ width: `${barAnnual}%` }} />
-                <i
-                  className={styles.segBereavement}
-                  style={{ width: `${barBer}%` }}
-                />
-                <i className={styles.segPending} style={{ width: `${barPend}%` }} />
               </div>
               <div className={styles.cap}>
-                Used <b>{fmtDays(poolUsedDisplay)}</b>
+                Used <b>{fmtDays(annualUsedDisplay)}</b>
                 {" · "}
                 Bereavement{" "}
                 <b>
@@ -684,7 +620,11 @@ function LeaveLedgerPageInner() {
                   </div>
                   <div className={styles.row}>
                     <span>Remaining days</span>
-                    <b className={styles.mono}>{fmtDays(encash.daysLeft)}</b>
+                    <b
+                      className={`${styles.mono}${annualBalance < 0 ? ` ${styles.low}` : ""}`}
+                    >
+                      {fmtDays(annualBalance)}
+                    </b>
                   </div>
                   <div className={styles.row}>
                     <span>Encashable days (max {ENCASH_MAX_DAYS})</span>
@@ -762,13 +702,14 @@ function LeaveLedgerPageInner() {
             >
               <div className={styles.balanceCard}>
                 <div className={styles.lbl}>Annual leave</div>
-                <div className={styles.balanceValue}>
-                  {fmtDays(Math.max(0, annualBalance - pendingPoolDays))}
+                <div
+                  className={`${styles.balanceValue}${annualBalance < 0 ? ` ${styles.low}` : ""}`}
+                >
+                  {fmtDays(annualBalance)}
                   <small> / {fmtDays(annualAllowance)} left</small>
                 </div>
                 <div className={styles.cap}>
-                  Used <b>{fmtDays(annualUsedDisplay)}</b> · Pending{" "}
-                  <b>{fmtDays(pendingPoolDays)}</b>
+                  Used <b>{fmtDays(annualUsedDisplay)}</b>
                 </div>
               </div>
               <div className={`${styles.balanceCard} ${styles.balanceCardBer}`}>
