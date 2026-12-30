@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { viewerHasFinancePayrollPowers } from "@/lib/access-control/hr-access";
 import { getEmployeeAccessPayload } from "@/lib/access-control/store";
+import { countPendingLoanAdvance } from "@/lib/loan-advance-payroll-report";
 import {
   markMonthDeductionsPaid,
   markMonthDeductionsPaidForAll,
@@ -58,6 +59,17 @@ export async function POST(req: NextRequest) {
             "Only Finance department / Finance Manager can mark Loan/Advance as Paid.",
         },
         { status: 403 },
+      );
+    }
+
+    const waiting = await countPendingLoanAdvance(month);
+    if (waiting > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: `${waiting} loan/advance item(s) for ${month} are not in payroll yet. Process them in Reports → Loan and Advance first.`,
+        },
+        { status: 409 },
       );
     }
 

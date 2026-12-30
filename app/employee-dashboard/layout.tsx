@@ -20,6 +20,7 @@ import {
   FaCalendarAlt,
   FaWallet,
   FaChartLine,
+  FaChartBar,
   FaCreditCard,
   FaHandshake,
   FaNotesMedical,
@@ -173,7 +174,7 @@ function navTabIsActive(
 }
 
 /** Bump when menu paths change so stale localStorage links (e.g. ?view=) refresh. */
-const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v9";
+const ACCESS_MENU_CACHE_KEY = "employeeAccessMenuCache_v10";
 
 const BASE_EMPLOYEE_TABS: NavTab[] = [
   { name: "Employee Dashboard", path: "/employee-dashboard", icon: <FaTachometerAlt /> },
@@ -256,6 +257,8 @@ function iconForPath(path: string, name: string): React.ReactNode {
   if (path.includes("break") || path.includes("prayer")) return <FaCoffee />;
   if (path.includes("ticket") || name.includes("Ticket")) return <FaTicketAlt />;
   if (path.includes("commission")) return <FaChartLine />;
+  if (path.includes("/reports/")) return <FaChartBar />;
+  if (path.includes("deduction-fines")) return <FaFileAlt />;
   if (path.includes("advance")) return <FaCreditCard />;
   if (path.includes("loan")) return <FaHandshake />;
   if (path.includes("claims")) return <FaNotesMedical />;
@@ -368,10 +371,23 @@ const SIDEBAR_GROUPS: SidebarGroupDef[] = [
     icon: <FaWallet />,
     order: [
       "/employee-dashboard/monthly-payroll",
+      "/employee-dashboard/commission-incentives",
+      "/employee-dashboard/deduction-fines",
       "/employee-dashboard/loan-advance",
     ],
-    iconFor: (tab) =>
-      pathBase(tab.path).includes("loan-advance") ? <FaClipboardList /> : <FaFileAlt />,
+    iconFor: (tab) => {
+      const p = pathBase(tab.path);
+      if (p.includes("loan-advance")) return <FaClipboardList />;
+      if (p.includes("commission")) return <FaChartLine />;
+      return <FaFileAlt />;
+    },
+  },
+  {
+    key: "reports",
+    name: "Reports",
+    icon: <FaChartBar />,
+    order: ["/employee-dashboard/reports/loan-advance"],
+    iconFor: () => <FaClipboardList />,
   },
   {
     key: "documents",
@@ -397,8 +413,12 @@ function groupForTab(tab: NavTab, tabs: NavTab[]) {
   if (!group) return null;
   // Regular employees keep the personal Loan & Advance tab. Payroll group is HR-only.
   if (group.key === "payroll") {
-    const hasMonthlyPayroll = tabs.some(
-      (item) => pathBase(item.path) === "/employee-dashboard/monthly-payroll",
+    const hasMonthlyPayroll = tabs.some((item) =>
+      [
+        "/employee-dashboard/monthly-payroll",
+        "/employee-dashboard/commission-incentives",
+        "/employee-dashboard/deduction-fines",
+      ].includes(pathBase(item.path)),
     );
     if (!hasMonthlyPayroll) return null;
   }

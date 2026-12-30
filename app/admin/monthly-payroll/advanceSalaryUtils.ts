@@ -9,6 +9,7 @@ export async function fetchPayrollLoanAdvance(month: string): Promise<{
   loans: Record<string, number>;
   combined: Record<string, number>;
   breakdown: Record<string, { advance: number; loan: number; total: number }>;
+  pendingCount?: number;
 }> {
   const empty = { advances: {}, loans: {}, combined: {}, breakdown: {} };
   if (!month) return empty;
@@ -24,6 +25,7 @@ export async function fetchPayrollLoanAdvance(month: string): Promise<{
       loans: data.loans || {},
       combined: data.combined || {},
       breakdown: data.breakdown || {},
+      pendingCount: Number(data.pendingCount) || 0,
     };
   } catch {
     return empty;

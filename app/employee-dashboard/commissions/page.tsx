@@ -1,7 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import CommissionsPage from "../../admin/commissions/page";
-
-export default function EmployeeCommissionsPage() {
-  return <CommissionsPage />;
+export default function OldEmployeeCommissionsPage() {
+  redirect("/employee-dashboard/commission-incentives");
 }

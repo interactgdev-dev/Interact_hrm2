@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool, query } from "@/lib/db";
+import { clearProcessedLoanAdvance } from "@/lib/loan-advance-payroll-report";
 import {
   ensureFinancialRequestsTable,
   broadcastFinancialRequestUpdate,
@@ -1196,6 +1197,7 @@ export async function DELETE(req: NextRequest) {
             .filter(Boolean);
       if (months.length) {
         await deleteLoanMonths(employeeId, months);
+        await clearProcessedLoanAdvance(employeeId, "loan", { deletedMonths: months });
       }
     } else if (requestType === "advance") {
       const empIds = employeeIdParams(employeeId);
@@ -1209,6 +1211,7 @@ export async function DELETE(req: NextRequest) {
       );
       if (!Array.isArray(otherAdv) || otherAdv.length === 0) {
         await deleteAdvanceForEmployee(employeeId);
+        await clearProcessedLoanAdvance(employeeId, "advance");
       }
     }
 

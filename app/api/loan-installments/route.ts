@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { clearProcessedLoanAdvance } from "@/lib/loan-advance-payroll-report";
 import {
   syncLoanInstallmentFromLegacy,
   syncNewLoanFromLegacy,
@@ -381,6 +382,10 @@ export async function PATCH(req: NextRequest) {
       conn.release();
     }
 
+    if (status === "pending" || status === "stop") {
+      await clearProcessedLoanAdvance(employee_id, "loan", { month: String(month) });
+    }
+
     const paidAmt =
       status === "paid"
         ? safeMoney(
@@ -443,6 +448,7 @@ export async function DELETE(req: NextRequest) {
       `DELETE FROM loan_installments WHERE employee_id IN (${idPlaceholders}) AND month = ?`,
       [...ids, month]
     );
+    await clearProcessedLoanAdvance(employee_id, "loan", { deletedMonths: [String(month)] });
     return NextResponse.json({ success: true });
   } catch (err) {
     return NextResponse.json(

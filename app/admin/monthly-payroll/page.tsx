@@ -77,6 +77,7 @@ interface EmployeeCommissionRow {
   arrears: number;
   kpi_add: number;
   commission: number;
+  closer_commission: number;
   existing_client_incentive: number;
   trainer_incentive: number;
   floor_incentive: number;
@@ -87,6 +88,7 @@ type CommissionAmountField =
   | "arrears"
   | "kpi_add"
   | "commission"
+  | "closer_commission"
   | "existing_client_incentive"
   | "trainer_incentive"
   | "floor_incentive";
@@ -229,8 +231,9 @@ export default function MonthlyAttendancePage() {
   const [taxByEmployee, setTaxByEmployee] = useState<Record<string, number>>({});
   const [breakExceedDedByEmployee, setBreakExceedDedByEmployee] = useState<Record<string, number>>({});
   const [kpisDedByEmployee, setKpisDedByEmployee] = useState<Record<string, number>>({});
+  const [fineDedByEmployee, setFineDedByEmployee] = useState<Record<string, number>>({});
   const [otherDedByEmployee, setOtherDedByEmployee] = useState<Record<string, number>>({});
-  /** CTD + Fuel + Unpaid + Claims — persisted in monthly_payroll_adjustments */
+  /** CTD + Fuel + Unpaid + Claims + processed deductions — persisted in monthly_payroll_adjustments */
   const [ctdByEmployee, setCtdByEmployee] = useState<Record<string, number>>({});
   const [fuelByEmployee, setFuelByEmployee] = useState<Record<string, number>>({});
   const [claimsByEmployee, setClaimsByEmployee] = useState<Record<string, number>>({});
@@ -431,6 +434,27 @@ export default function MonthlyAttendancePage() {
         medical_claims,
       }),
     }).catch((err) => console.error("Claims save failed", err));
+  }
+
+  const deductionEditedRef = React.useRef<Set<string>>(new Set());
+
+  function saveDeductionAmount(
+    employeeId: string,
+    field: "break_exceed_ded" | "kpis_ded" | "fine" | "other_ded",
+    raw: string,
+  ) {
+    if (!selectedMonth) return;
+    // Only save real edits, so clicking through a cell cannot overwrite processed amounts.
+    if (!deductionEditedRef.current.delete(`${selectedMonth}|${employeeId}|${field}`)) return;
+    void fetch("/api/monthly-payroll-adjustments", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        employee_id: employeeId,
+        month: selectedMonth,
+        [field]: parsePositiveMoney(raw),
+      }),
+    }).catch((err) => console.error("Deduction save failed", err));
   }
 
   const manualInputStyle: React.CSSProperties = {
@@ -670,6 +694,7 @@ export default function MonthlyAttendancePage() {
             arrears: Number(row.arrears ?? 0),
             kpi_add: Number(row.kpi_add ?? 0),
             commission: Number(row.commission ?? 0),
+            closer_commission: Number(row.closer_commission ?? 0),
             existing_client_incentive: Number(row.existing_client_incentive ?? 0),
             trainer_incentive: Number(row.trainer_incentive ?? 0),
             floor_incentive: Number(row.floor_incentive ?? 0),
@@ -715,6 +740,10 @@ export default function MonthlyAttendancePage() {
       setFuelByEmployee({});
       setClaimsByEmployee({});
       setUnpaidDaysByEmployee({});
+      setBreakExceedDedByEmployee({});
+      setKpisDedByEmployee({});
+      setFineDedByEmployee({});
+      setOtherDedByEmployee({});
       unpaidEditedRef.current = new Set();
       return;
     }
@@ -733,6 +762,10 @@ export default function MonthlyAttendancePage() {
         const ctdMap: Record<string, number> = {};
         const fuelMap: Record<string, number> = {};
         const claimsMap: Record<string, number> = {};
+        const breakMap: Record<string, number> = {};
+        const kpisMap: Record<string, number> = {};
+        const fineMap: Record<string, number> = {};
+        const otherMap: Record<string, number> = {};
         if (data.success && Array.isArray(data.adjustments)) {
           data.adjustments.forEach(
             (row: {
@@ -740,6 +773,10 @@ export default function MonthlyAttendancePage() {
               ctd?: number | null;
               fuel_allowance?: number | null;
               medical_claims?: number | null;
+              break_exceed_ded?: number | null;
+              kpis_ded?: number | null;
+              fine?: number | null;
+              other_ded?: number | null;
             }) => {
               const id = String(row.employee_id ?? "").trim();
               if (!id) return;
@@ -762,6 +799,20 @@ export default function MonthlyAttendancePage() {
                   for (const k of payrollIdKeys(id)) claimsMap[k] = claims;
                 }
               }
+              const putDeduction = (
+                map: Record<string, number>,
+                value: number | null | undefined,
+              ) => {
+                if (value === null || value === undefined) return;
+                const amount = parsePositiveMoney(value);
+                if (amount > 0) {
+                  for (const k of payrollIdKeys(id)) map[k] = amount;
+                }
+              };
+              putDeduction(breakMap, row.break_exceed_ded);
+              putDeduction(kpisMap, row.kpis_ded);
+              putDeduction(fineMap, row.fine);
+              putDeduction(otherMap, row.other_ded);
               // unpaid_days from DB intentionally ignored — T.Unpaid Days is live from attendance.
             }
           );
@@ -769,6 +820,10 @@ export default function MonthlyAttendancePage() {
         setCtdByEmployee(ctdMap);
         setFuelByEmployee(fuelMap);
         setClaimsByEmployee(claimsMap);
+        setBreakExceedDedByEmployee(breakMap);
+        setKpisDedByEmployee(kpisMap);
+        setFineDedByEmployee(fineMap);
+        setOtherDedByEmployee(otherMap);
         setUnpaidDaysByEmployee({});
         unpaidEditedRef.current = new Set();
       })
@@ -779,6 +834,10 @@ export default function MonthlyAttendancePage() {
           setFuelByEmployee({});
           setClaimsByEmployee({});
           setUnpaidDaysByEmployee({});
+          setBreakExceedDedByEmployee({});
+          setKpisDedByEmployee({});
+          setFineDedByEmployee({});
+          setOtherDedByEmployee({});
         }
       });
     return () => {
@@ -999,6 +1058,7 @@ export default function MonthlyAttendancePage() {
         taxManual,
         breakExceedDed: breakExceedDedByEmployee[empId] ?? 0,
         kpisDed: kpisDedByEmployee[empId] ?? 0,
+        fineDed: fineDedByEmployee[empId] ?? 0,
         otherDed: otherDedByEmployee[empId] ?? 0,
         ctd: getCtdForEmployee(emp),
         fuelAllowance: getFuelAllowanceForEmployee(emp),
@@ -1033,6 +1093,7 @@ export default function MonthlyAttendancePage() {
       "Arrears": getCommissionDisplay(emp.employeeId, "arrears"),
       "KPI Add": getCommissionDisplay(emp.employeeId, "kpi_add"),
       "Commission": getCommissionDisplay(emp.employeeId, "commission"),
+      "Closer Commission": getCommissionDisplay(emp.employeeId, "closer_commission"),
       "Existing Client Incentive": getCommissionDisplay(emp.employeeId, "existing_client_incentive"),
       "Trainer Incentive": getCommissionDisplay(emp.employeeId, "trainer_incentive"),
       "Floor Incentive": getCommissionDisplay(emp.employeeId, "floor_incentive"),
@@ -1041,6 +1102,7 @@ export default function MonthlyAttendancePage() {
       "Unpaid Days Salary": row.unpaidDaysSalary,
       "Break Exceed Ded.": row.breakExceedDed,
       "KPIs Ded.": row.kpisDed,
+      "Fine": row.fineDed,
       "Other Ded": row.otherDed,
       "CTD": row.ctd,
       "Medical Dedc": row.medicalDedc,
@@ -1344,6 +1406,7 @@ export default function MonthlyAttendancePage() {
   }, []);
 
   // Fetch unpaid advance + loan for selected month (separate maps)
+  const [pendingLoanAdvance, setPendingLoanAdvance] = useState(0);
   React.useEffect(() => {
     if (!selectedMonth) return;
     let cancelled = false;
@@ -1351,6 +1414,7 @@ export default function MonthlyAttendancePage() {
       if (cancelled) return;
       setAdvanceSalaryMap(expandIdMap(data.advances || {}));
       setLoanSalaryMap(expandIdMap(data.loans || {}));
+      setPendingLoanAdvance(data.pendingCount || 0);
     });
     return () => {
       cancelled = true;
@@ -1670,6 +1734,7 @@ export default function MonthlyAttendancePage() {
       taxManual?: boolean;
       breakExceedDed?: number;
       kpisDed?: number;
+      fineDed?: number;
       otherDed?: number;
       ctd?: number;
       fuelAllowance?: number;
@@ -1733,6 +1798,7 @@ export default function MonthlyAttendancePage() {
     const arrears = getCommissionAmount(employee.employeeId, "arrears") ?? 0;
     const kpiAdd = getCommissionAmount(employee.employeeId, "kpi_add") ?? 0;
     const commission = getCommissionAmount(employee.employeeId, "commission") ?? 0;
+    const closerCommission = getCommissionAmount(employee.employeeId, "closer_commission") ?? 0;
     const existingClientIncentive = getCommissionAmount(employee.employeeId, "existing_client_incentive") ?? 0;
     const trainerIncentive = getCommissionAmount(employee.employeeId, "trainer_incentive") ?? 0;
     const floorIncentive = getCommissionAmount(employee.employeeId, "floor_incentive") ?? 0;
@@ -1745,6 +1811,7 @@ export default function MonthlyAttendancePage() {
       arrears +
       kpiAdd +
       commission +
+      closerCommission +
       existingClientIncentive +
       trainerIncentive +
       floorIncentive +
@@ -1761,6 +1828,9 @@ export default function MonthlyAttendancePage() {
       : 0;
     const kpisDed = Number.isFinite(opts.kpisDed) && (opts.kpisDed as number) > 0
       ? (opts.kpisDed as number)
+      : 0;
+    const fineDed = Number.isFinite(opts.fineDed) && (opts.fineDed as number) > 0
+      ? (opts.fineDed as number)
       : 0;
     const otherDed = Number.isFinite(opts.otherDed) && (opts.otherDed as number) > 0
       ? (opts.otherDed as number)
@@ -1785,6 +1855,7 @@ export default function MonthlyAttendancePage() {
       unpaidDaysSalary +
       breakExceedDed +
       kpisDed +
+      fineDed +
       otherDed +
       ctd +
       medicalDedc +
@@ -1821,6 +1892,7 @@ export default function MonthlyAttendancePage() {
       unpaidDaysSalary,
       breakExceedDed,
       kpisDed,
+      fineDed,
       otherDed,
       ctd,
       advanceDeduction,
@@ -1881,6 +1953,7 @@ export default function MonthlyAttendancePage() {
         taxManual,
         breakExceedDed: breakExceedDedByEmployee[empId] ?? 0,
         kpisDed: kpisDedByEmployee[empId] ?? 0,
+        fineDed: fineDedByEmployee[empId] ?? 0,
         otherDed: otherDedByEmployee[empId] ?? 0,
         ctd: getCtdForEmployee(employee),
         fuelAllowance: getFuelAllowanceForEmployee(employee),
@@ -1911,6 +1984,7 @@ export default function MonthlyAttendancePage() {
     taxByEmployee,
     breakExceedDedByEmployee,
     kpisDedByEmployee,
+    fineDedByEmployee,
     otherDedByEmployee,
     advanceSalaryMap,
     loanSalaryMap,
@@ -1937,6 +2011,7 @@ export default function MonthlyAttendancePage() {
           taxManual,
           breakExceedDed: breakExceedDedByEmployee[empId] ?? 0,
           kpisDed: kpisDedByEmployee[empId] ?? 0,
+          fineDed: fineDedByEmployee[empId] ?? 0,
           otherDed: otherDedByEmployee[empId] ?? 0,
           ctd: getCtdForEmployee(employee),
           fuelAllowance: getFuelAllowanceForEmployee(employee),
@@ -1981,6 +2056,7 @@ export default function MonthlyAttendancePage() {
     taxByEmployee,
     breakExceedDedByEmployee,
     kpisDedByEmployee,
+    fineDedByEmployee,
     otherDedByEmployee,
     advanceSalaryMap,
     loanSalaryMap,
@@ -1992,6 +2068,32 @@ export default function MonthlyAttendancePage() {
     defaultFuelByEmployee,
     medicalPackageByEmployee,
   ]);
+
+  const pendingLoanAdvanceNotice =
+    pendingLoanAdvance > 0 ? (
+      <div
+        role="status"
+        style={{
+          margin: "12px 0",
+          padding: "10px 14px",
+          border: "1px solid #fcd34d",
+          borderRadius: 10,
+          background: "#fffbeb",
+          color: "#92400e",
+          fontSize: 14,
+          fontWeight: 600,
+        }}
+      >
+        {pendingLoanAdvance} loan/advance deduction{pendingLoanAdvance === 1 ? " is" : "s are"} not
+        included in {selectedMonth} payroll yet.{" "}
+        <a
+          href={`${onEmployeePortal ? "/employee-dashboard" : "/admin"}/reports/loan-advance?month=${selectedMonth}`}
+          style={{ color: "#0f766e", textDecoration: "underline" }}
+        >
+          Open Reports → Loan and Advance to process
+        </a>
+      </div>
+    ) : null;
 
   const clearFinanceFilters = () => {
     setSearchName("");
@@ -2319,6 +2421,8 @@ export default function MonthlyAttendancePage() {
             </div>
           </div>
 
+          {pendingLoanAdvanceNotice}
+
           {loading ? <div className={fh.loading}>Loading payroll records...</div> : null}
 
           <div className={fh.panel}>
@@ -2346,6 +2450,7 @@ export default function MonthlyAttendancePage() {
                         taxManual,
                         breakExceedDed: breakExceedDedByEmployee[empId] ?? 0,
                         kpisDed: kpisDedByEmployee[empId] ?? 0,
+                        fineDed: fineDedByEmployee[empId] ?? 0,
                         otherDed: otherDedByEmployee[empId] ?? 0,
                         ctd: getCtdForEmployee(employee),
                         fuelAllowance: getFuelAllowanceForEmployee(employee),
@@ -2473,6 +2578,8 @@ export default function MonthlyAttendancePage() {
           </button>
         </div>
 
+        {pendingLoanAdvanceNotice}
+
         {loading ? (
           <div style={{ padding: 20, color: "#64748b", textAlign: "center" }}>
             Loading attendance records...
@@ -2501,6 +2608,7 @@ export default function MonthlyAttendancePage() {
                 <th>Arrears</th>
                 <th>KPI Add</th>
                 <th>Commission</th>
+                <th>Closer Commission</th>
                 <th>Existing Client Incentive</th>
                 <th>Trainer Incentive</th>
                 <th>Floor Incentive</th>
@@ -2509,6 +2617,7 @@ export default function MonthlyAttendancePage() {
                 <th>Unpaid Days Salary</th>
                 <th>Break Exceed Ded.</th>
                 <th>KPIs Ded.</th>
+                <th>Fine</th>
                 <th>Other Ded (fine,etc.)</th>
                 <th>CTD</th>
                 <th>Medical Dedc</th>
@@ -2527,6 +2636,7 @@ export default function MonthlyAttendancePage() {
                   const taxManual = taxEditedRef.current.has(String(empId));
                   const breakVal = breakExceedDedByEmployee[empId] ?? 0;
                   const kpisVal = kpisDedByEmployee[empId] ?? 0;
+                  const fineVal = fineDedByEmployee[empId] ?? 0;
                   const otherVal = otherDedByEmployee[empId] ?? 0;
                   const ctdVal = getCtdForEmployee(employee);
                   const fuelVal = getFuelAllowanceForEmployee(employee);
@@ -2538,6 +2648,7 @@ export default function MonthlyAttendancePage() {
                     taxManual,
                     breakExceedDed: breakVal,
                     kpisDed: kpisVal,
+                    fineDed: fineVal,
                     otherDed: otherVal,
                     ctd: ctdVal,
                     fuelAllowance: fuelVal,
@@ -2600,6 +2711,7 @@ export default function MonthlyAttendancePage() {
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "arrears"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "kpi_add"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "commission"))}</td>
+                      <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "closer_commission"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "existing_client_incentive"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "trainer_incentive"))}</td>
                       <td style={{ color: '#007a5a', fontWeight: 600 }}>{formatWithCommas(getCommissionDisplay(employee.employeeId, "floor_incentive"))}</td>
@@ -2623,9 +2735,13 @@ export default function MonthlyAttendancePage() {
                           min={0}
                           step={1}
                           value={breakVal}
-                          onChange={(e) => setManualAmount(setBreakExceedDedByEmployee, empId, e.target.value)}
+                          onChange={(e) => {
+                            deductionEditedRef.current.add(`${selectedMonth}|${empId}|break_exceed_ded`);
+                            setManualAmount(setBreakExceedDedByEmployee, empId, e.target.value);
+                          }}
+                          onBlur={(e) => saveDeductionAmount(empId, "break_exceed_ded", e.target.value)}
                           style={manualInputStyle}
-                          title="Break Exceed Ded. — totals update live"
+                          title="Break Exceed Ded. — from Deductions & Fine after process; editable"
                         />
                       </td>
                       <td>
@@ -2634,9 +2750,28 @@ export default function MonthlyAttendancePage() {
                           min={0}
                           step={1}
                           value={kpisVal}
-                          onChange={(e) => setManualAmount(setKpisDedByEmployee, empId, e.target.value)}
+                          onChange={(e) => {
+                            deductionEditedRef.current.add(`${selectedMonth}|${empId}|kpis_ded`);
+                            setManualAmount(setKpisDedByEmployee, empId, e.target.value);
+                          }}
+                          onBlur={(e) => saveDeductionAmount(empId, "kpis_ded", e.target.value)}
                           style={manualInputStyle}
-                          title="KPIs Ded. — totals update live"
+                          title="KPIs Ded. — from Deductions & Fine after process; editable"
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={fineVal}
+                          onChange={(e) => {
+                            deductionEditedRef.current.add(`${selectedMonth}|${empId}|fine`);
+                            setManualAmount(setFineDedByEmployee, empId, e.target.value);
+                          }}
+                          onBlur={(e) => saveDeductionAmount(empId, "fine", e.target.value)}
+                          style={manualInputStyle}
+                          title="Fine — from Deductions & Fine after process; editable"
                         />
                       </td>
                       <td>
@@ -2645,9 +2780,13 @@ export default function MonthlyAttendancePage() {
                           min={0}
                           step={1}
                           value={otherVal}
-                          onChange={(e) => setManualAmount(setOtherDedByEmployee, empId, e.target.value)}
+                          onChange={(e) => {
+                            deductionEditedRef.current.add(`${selectedMonth}|${empId}|other_ded`);
+                            setManualAmount(setOtherDedByEmployee, empId, e.target.value);
+                          }}
+                          onBlur={(e) => saveDeductionAmount(empId, "other_ded", e.target.value)}
                           style={manualInputStyle}
-                          title="Other Ded — totals update live"
+                          title="Other Ded — from Deductions & Fine after process; editable"
                         />
                       </td>
                       <td>
@@ -2695,7 +2834,7 @@ export default function MonthlyAttendancePage() {
                   );
                 })
               ) : (
-                <tr><td colSpan={31} className={styles.breakSummaryNoRecords}>No records found</td></tr>
+                <tr><td colSpan={33} className={styles.breakSummaryNoRecords}>No records found</td></tr>
               )}
             </tbody>
           </table>

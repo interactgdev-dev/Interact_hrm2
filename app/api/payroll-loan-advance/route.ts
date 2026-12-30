@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import {
+  countPendingLoanAdvance,
+  loadPayrollLoanAdvanceMaps,
+  monthRequiresLoanAdvanceProcess,
+} from "@/lib/loan-advance-payroll-report";
 
 function asRows<T>(result: any): T[] {
   if (Array.isArray(result) && Array.isArray(result[0])) return result[0] as T[];
@@ -66,6 +71,31 @@ export async function GET(req: NextRequest) {
         { success: false, message: "month (YYYY-MM) required" },
         { status: 400 },
       );
+    }
+
+    // From go-live onward, amounts arrive only after Reports → Loan and Advance → Process.
+    if (monthRequiresLoanAdvanceProcess(month)) {
+      const [maps, pendingCount] = await Promise.all([
+        loadPayrollLoanAdvanceMaps(month),
+        countPendingLoanAdvance(month),
+      ]);
+      const combinedOut: Record<string, number> = {};
+      const breakdownOut: Record<string, { advance: number; loan: number; total: number }> = {};
+      for (const id of new Set([...Object.keys(maps.advances), ...Object.keys(maps.loans)])) {
+        const advance = maps.advances[id] || 0;
+        const loan = maps.loans[id] || 0;
+        combinedOut[id] = advance + loan;
+        breakdownOut[id] = { advance, loan, total: advance + loan };
+      }
+      return NextResponse.json({
+        success: true,
+        month,
+        advances: maps.advances,
+        loans: maps.loans,
+        combined: combinedOut,
+        breakdown: breakdownOut,
+        pendingCount,
+      });
     }
 
     const advanceAmount: Record<string, number> = {};

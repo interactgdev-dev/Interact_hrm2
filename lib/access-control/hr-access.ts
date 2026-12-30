@@ -33,6 +33,8 @@ export const HR_DEPARTMENT_DEFAULT_PERMISSIONS: string[] = [
   "leave.monthly_summary.view",
   "leave.balances.edit",
   "payroll.monthly.view",
+  "payroll.commissions",
+  "payroll.deductions",
   "payroll.advance",
   "payroll.loan",
   "payroll.financial_requests.view",
@@ -61,6 +63,13 @@ export const FINANCE_DEPARTMENT_DEFAULT_PERMISSIONS: string[] = [
   "people.employee_list.view@all_departments",
   "portal.tickets.create",
   "portal.my_info.view",
+];
+
+/** CEOs: Commissions & Incentives, Deductions & Fine, and the Loan and Advance report. */
+export const CEO_PAYROLL_WORKFLOW_PERMISSIONS: string[] = [
+  "payroll.commissions",
+  "payroll.deductions",
+  "payroll.financial_requests.view",
 ];
 
 /** All HR staff — company HR ticket inbox (view). Approve is Manager-only. */
@@ -250,6 +259,9 @@ export function mergeHrAccessPermissions(opts: {
   if (deptHeadCeo) {
     for (const k of HR_TICKET_VIEW_PERMISSIONS) set.add(k);
     for (const k of HR_TICKET_MODERATOR_PERMISSIONS) set.add(k);
+    for (const k of CEO_PAYROLL_WORKFLOW_PERMISSIONS) {
+      if (!permissionSetHas([...set], k)) set.add(k);
+    }
     for (const k of DEPT_LEAVE_PAGE_PERMISSIONS) set.delete(k);
     set.delete("leave.list.view");
     set.delete("leave.approve.manager");

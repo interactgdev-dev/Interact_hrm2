@@ -85,6 +85,7 @@ const PERM_HINTS: Record<string, string> = {
   "payroll.daily.view": "View daily salary calculator and per-day records.",
   "payroll.daily.edit": "Generate and edit daily salary day records.",
   "payroll.commissions": "Access commission calculation and payout screens.",
+  "payroll.deductions": "Access deductions and fine workflow screens.",
   "payroll.advance": "Process salary advance requests.",
   "payroll.loan": "Manage employee loan schedules and deductions.",
   "payroll.claims":
@@ -320,7 +321,8 @@ export const FEATURE_MODULES = withPermissionHints([
       { key: "payroll.monthly.edit", label: "Edit monthly payroll" },
       { key: "payroll.daily.view", label: "View daily salary calculator" },
       { key: "payroll.daily.edit", label: "Edit daily salary records" },
-      { key: "payroll.commissions", label: "Commissions" },
+      { key: "payroll.commissions", label: "Commissions & Incentives" },
+      { key: "payroll.deductions", label: "Deductions & Fine" },
       { key: "payroll.advance", label: "Advance" },
       { key: "payroll.loan", label: "Loan" },
       { key: "payroll.claims", label: "Claims" },
