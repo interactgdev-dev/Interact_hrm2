@@ -515,7 +515,7 @@ export default function EmployeeDashboardPage() {
       const [calRes, leaveRes] = await Promise.all([
         fetch(`/api/calendar?month=${encodeURIComponent(month)}`, { cache: "no-store" }),
         fetch(
-          `/api/leaves?employees=${encodeURIComponent(employeeId)}&status=approved&fromDate=${monthStart}&toDate=${today}`,
+          `/api/leaves?employees=${encodeURIComponent(employeeId)}&status=approved&fromDate=${monthStart}&toDate=${today}&dateMatch=overlap`,
           { cache: "no-store" }
         ),
       ]);
@@ -536,7 +536,8 @@ export default function EmployeeDashboardPage() {
           const start = toLeaveDateKey(leave.start_date);
           const end = toLeaveDateKey(leave.end_date) || start;
           if (!start) continue;
-          let cursor = start;
+          // Start inside this month so long leaves from earlier months still count.
+          let cursor = start < monthStart ? monthStart : start;
           for (let i = 0; i < 62; i++) {
             if (cursor >= monthStart && cursor <= today) keys.add(cursor);
             if (cursor >= end) break;

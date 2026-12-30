@@ -175,7 +175,7 @@ export default function LeaveSummaryPanel({
       const yearEnd = `${year}-12-31`;
       const periodQs =
         rangeFrom && rangeTo
-          ? `fromDate=${encodeURIComponent(rangeFrom)}&toDate=${encodeURIComponent(rangeTo)}&`
+          ? `fromDate=${encodeURIComponent(rangeFrom)}&toDate=${encodeURIComponent(rangeTo)}&dateMatch=start&`
           : "";
 
       const [monthLeavesRes, yearLeavesRes] = await Promise.all([
@@ -184,7 +184,7 @@ export default function LeaveSummaryPanel({
           { cache: "no-store", headers: viewerHeaders },
         ),
         fetch(
-          `/api/leaves?fromDate=${encodeURIComponent(yearStart)}&toDate=${encodeURIComponent(yearEnd)}&ts=${Date.now()}${viewerQs}`,
+          `/api/leaves?fromDate=${encodeURIComponent(yearStart)}&toDate=${encodeURIComponent(yearEnd)}&dateMatch=start&ts=${Date.now()}${viewerQs}`,
           { cache: "no-store", headers: viewerHeaders },
         ),
       ]);

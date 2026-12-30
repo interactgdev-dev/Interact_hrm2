@@ -813,16 +813,25 @@ export default function MonthlyAttendancePage() {
   // Fetch approved leaves for the month. Do NOT require attendance employee IDs —
   // punch-only / search-only rows still need Leave status from ticket approvals.
   // Rejected (incl. reject-after-approve) must clear Leave → Absent/Off.
+  const leaveRangeRef = useRef(`${fromDate}|${toDate}`);
+  useEffect(() => {
+    leaveRangeRef.current = `${fromDate}|${toDate}`;
+  }, [fromDate, toDate]);
+
   const fetchApprovedLeaves = async (from: string, to: string) => {
     try {
       const params = new URLSearchParams();
       params.append("status", "approved");
       params.append("fromDate", from);
       params.append("toDate", to);
+      // Include leaves that started in an earlier month and continue into this one.
+      params.append("dateMatch", "overlap");
       params.append("ts", String(Date.now()));
 
       const response = await fetch(`/api/leaves?${params.toString()}`, { cache: "no-store" });
       const data = await response.json();
+      // A late response for a previously selected month must not replace this one.
+      if (leaveRangeRef.current !== `${from}|${to}`) return;
 
       if (data.success && Array.isArray(data.leaves)) {
         setApprovedLeavesMap(

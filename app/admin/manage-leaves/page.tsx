@@ -302,7 +302,7 @@ function ManageLeavesPageInner() {
         const viewerId = String(localStorage.getItem("employeeId") || "").trim();
         const viewerQs = viewerId ? `&viewerId=${encodeURIComponent(viewerId)}` : "";
         const res = await fetch(
-          `/api/leaves?fromDate=${encodeURIComponent(rangeFrom)}&toDate=${encodeURIComponent(rangeTo)}&ts=${Date.now()}${viewerQs}`,
+          `/api/leaves?fromDate=${encodeURIComponent(rangeFrom)}&toDate=${encodeURIComponent(rangeTo)}&dateMatch=start&ts=${Date.now()}${viewerQs}`,
           {
             cache: "no-store",
             headers: viewerId

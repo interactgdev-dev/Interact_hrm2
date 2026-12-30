@@ -159,7 +159,7 @@ function AttendancePageInner() {
         ),
         fetch(`/api/calendar?month=${encodeURIComponent(monthStr)}`, { cache: "no-store" }),
         fetch(
-          `/api/leaves?employees=${encodeURIComponent(empId)}&status=approved&fromDate=${monthStart}&toDate=${monthEnd}`,
+          `/api/leaves?employees=${encodeURIComponent(empId)}&status=approved&fromDate=${monthStart}&toDate=${monthEnd}&dateMatch=overlap`,
           { cache: "no-store" }
         ),
       ]);
@@ -181,7 +181,8 @@ function AttendancePageInner() {
           const start = toLeaveDateKey(leave.start_date);
           const end = toLeaveDateKey(leave.end_date) || start;
           if (!start) continue;
-          let cursor = start;
+          // Start inside this month so long leaves from earlier months still count.
+          let cursor = start < monthStart ? monthStart : start;
           for (let i = 0; i < 62; i++) {
             if (cursor >= monthStart && cursor <= monthEnd) leaveKeys.add(cursor);
             if (cursor >= end) break;

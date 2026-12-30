@@ -32,6 +32,7 @@ import {
 } from "@/lib/leave-balance";
 import { resolveEmployeeDisplayName } from "@/lib/dept-heads";
 import { EMPLOYEE_TICKETS_TABLE } from "@/lib/employee-tickets-table";
+import { leaveOverlapsRange, resolveLeaveRangeMatch } from "@/lib/leave-range";
 
 /** Same ids as admin portal login (auth page / employee-shell). */
 const ADMIN_LOGIN_IDS = new Set(["admin@interact.com", "interactadmin", "admin"]);
@@ -348,17 +349,24 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Belong-to-range by start_date (not overlap) so a November filter does not
-    // pull prior-month leaves that merely spill into the window.
-    if (fromDate && toDate) {
-      sql += " AND start_date >= ? AND start_date <= ?";
-      params.push(fromDate, toDate);
-    } else if (fromDate) {
-      sql += " AND start_date >= ?";
-      params.push(fromDate);
-    } else if (toDate) {
-      sql += " AND start_date <= ?";
-      params.push(toDate);
+    // Attendance and payroll need every leave touching the range (dateMatch=overlap),
+    // including ones that began in an earlier month. Manage Leaves lists ask for
+    // dateMatch=start so each request shows only in the month it starts.
+    // Overlap is applied after duplicate rows are collapsed.
+    const matchOverlap =
+      Boolean(fromDate || toDate) &&
+      resolveLeaveRangeMatch(searchParams.get("dateMatch"), status) === "overlap";
+    if (!matchOverlap) {
+      if (fromDate && toDate) {
+        sql += " AND start_date >= ? AND start_date <= ?";
+        params.push(fromDate, toDate);
+      } else if (fromDate) {
+        sql += " AND start_date >= ?";
+        params.push(fromDate);
+      } else if (toDate) {
+        sql += " AND start_date <= ?";
+        params.push(toDate);
+      }
     }
 
     sql += " ORDER BY id DESC";
@@ -376,9 +384,12 @@ export async function GET(req: NextRequest) {
 
     // Collapse sync clones (same [ticket:N] repeated 100+ times) before listing.
     const { dedupeLeavesByTicketMarker } = await import("@/lib/leave-row-dedupe");
-    const rawLeaves = dedupeLeavesByTicketMarker(
+    const dedupedLeaves = dedupeLeavesByTicketMarker(
       Array.isArray(rows) ? rows : [],
     );
+    const rawLeaves = matchOverlap
+      ? dedupedLeaves.filter((l) => leaveOverlapsRange(l, fromDate, toDate))
+      : dedupedLeaves;
     const actorIds = [
       ...new Set(
         rawLeaves

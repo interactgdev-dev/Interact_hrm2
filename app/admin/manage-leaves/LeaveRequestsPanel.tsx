@@ -368,6 +368,7 @@ export default function LeaveRequestsPanel({
       if (fromDate && toDate) {
         params.set("fromDate", fromDate);
         params.set("toDate", toDate);
+        params.set("dateMatch", "start");
       }
       const res = await fetch(`/api/leaves?${params.toString()}`, {
         cache: "no-store",

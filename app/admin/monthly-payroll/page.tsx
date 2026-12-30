@@ -580,15 +580,24 @@ export default function MonthlyAttendancePage() {
   };
 
   // Month-wide approved leaves (includes employees with no clock-in rows).
+  const leaveRangeRef = React.useRef(`${fromDate}|${toDate}`);
+  useEffect(() => {
+    leaveRangeRef.current = `${fromDate}|${toDate}`;
+  }, [fromDate, toDate]);
+
   const fetchApprovedLeaves = async (from: string, to: string) => {
     try {
       const params = new URLSearchParams();
       params.append("status", "approved");
       params.append("fromDate", from);
       params.append("toDate", to);
+      // Include leaves that started in an earlier month and continue into this one.
+      params.append("dateMatch", "overlap");
 
       const response = await fetch(`/api/leaves?${params.toString()}`, { cache: "no-store" });
       const data = await response.json();
+      // A late response for a previously selected month must not replace this one.
+      if (leaveRangeRef.current !== `${from}|${to}`) return;
 
       if (data.success && data.leaves) {
         setApprovedLeavesMap(
