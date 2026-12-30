@@ -329,7 +329,9 @@ export function AdminActivityProbe() {
           (url.startsWith("/") ||
             url.startsWith(window.location.origin) ||
             url.startsWith("blob:")) &&
-          !url.includes("/api/internal/admin-activity")
+          !url.includes("/api/internal/admin-activity") &&
+          // Marking alerts read is routine and would flood the activity log.
+          !url.includes("/api/admin/inbox")
         ) {
           path = url.startsWith("blob:")
             ? url.slice(0, 80)

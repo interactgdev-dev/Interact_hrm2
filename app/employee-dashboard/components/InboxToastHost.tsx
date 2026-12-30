@@ -13,6 +13,7 @@ import {
 import {
   clearInboxToasts,
   dismissInboxToast,
+  inboxPath,
   markInboxMessageRead,
   useInbox,
   type InboxMessage,
@@ -218,7 +219,7 @@ export function InboxToastHost({ employeeId }: { employeeId: string }) {
           ids={rest}
           onOpen={() => {
             clearInboxToasts();
-            router.push("/employee-dashboard/inbox");
+            router.push(inboxPath(employeeId));
           }}
         />
       ) : null}
@@ -238,7 +239,7 @@ export function InboxToastHost({ employeeId }: { employeeId: string }) {
             }
             onOpen={() => {
               void markInboxMessageRead(message.id);
-              router.push(message.linkPath || `/employee-dashboard/inbox?alert=${id}`);
+              router.push(message.linkPath || `${inboxPath(employeeId)}?alert=${id}`);
             }}
           />
         );

@@ -401,6 +401,7 @@ export const ADMIN_PATH_TO_EMPLOYEE: Record<string, string> = {
   "/admin/commissions": "/employee-dashboard/commission-incentives",
   "/admin/commission-incentives": "/employee-dashboard/commission-incentives",
   "/admin/deduction-fines": "/employee-dashboard/deduction-fines",
+  "/admin/inbox": "/employee-dashboard/inbox",
   "/admin/reports/loan-advance": "/employee-dashboard/reports/loan-advance",
   "/admin/loan": "/employee-dashboard/loan-advance",
   "/admin/advance": "/employee-dashboard/loan-advance",

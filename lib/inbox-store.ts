@@ -77,8 +77,18 @@ function set(patch: Partial<InboxState>) {
   listeners.forEach((l) => l());
 }
 
-const validId = (id: string) => /^\d+$/.test(id);
-const headers = (id: string) => ({ "x-employee-id": id, "x-hrm-employee-id": id });
+/** Pass to `useInbox` for the admin portal's company-wide inbox. */
+export const ADMIN_INBOX_ID = "admin";
+
+export const isInboxOwner = (id: string) => id === ADMIN_INBOX_ID || /^\d+$/.test(id);
+const validId = isInboxOwner;
+export const inboxPath = (id: string) =>
+  id === ADMIN_INBOX_ID ? "/admin/inbox" : "/employee-dashboard/inbox";
+const endpoint = (id: string) => (id === ADMIN_INBOX_ID ? "/api/admin/inbox" : "/api/employee-inbox");
+const headers = (id: string): Record<string, string> =>
+  id === ADMIN_INBOX_ID
+    ? { "x-hrm-portal": "admin", "x-login-id": localStorage.getItem("loginId") || "" }
+    : { "x-employee-id": id, "x-hrm-employee-id": id };
 
 function readAnnounced(id: string): number | null {
   const key = `hrm-alert-seen:${id}`;
@@ -133,7 +143,7 @@ async function announce() {
     fresh = claimNewAlerts(id);
   }
   if (!fresh.length || state.employeeId !== id) return;
-  const watching = bellOpen || window.location.pathname.startsWith("/employee-dashboard/inbox");
+  const watching = bellOpen || window.location.pathname.startsWith(inboxPath(id));
   set({
     arrivals: state.arrivals + 1,
     toasts: watching ? state.toasts : [...fresh, ...state.toasts].slice(0, MAX_TOASTS),
@@ -144,7 +154,7 @@ async function announce() {
 async function fetchOnce(id: string) {
   const startedAt = version;
   try {
-    const res = await fetch("/api/employee-inbox", { cache: "no-store", headers: headers(id) });
+    const res = await fetch(endpoint(id), { cache: "no-store", headers: headers(id) });
     const data = await res.json().catch(() => null);
     if (state.employeeId !== id) return;
     if (!res.ok || !data?.success) throw new Error(data?.error || "Could not load inbox");
@@ -202,7 +212,7 @@ async function write(action: InboxAction): Promise<boolean> {
   set({ messages: apply(state.messages, action), busy: true });
   let ok = false;
   try {
-    const res = await fetch("/api/employee-inbox", {
+    const res = await fetch(endpoint(id), {
       method: "PATCH",
       keepalive: true,
       headers: { "Content-Type": "application/json", ...headers(id) },

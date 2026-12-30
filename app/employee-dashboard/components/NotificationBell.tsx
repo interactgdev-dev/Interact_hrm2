@@ -7,6 +7,8 @@ import { parseTicketInstant } from "@/lib/ticket-time";
 import { SERVER_TIMEZONE } from "@/lib/timezone";
 import { TUNGSTEN_BREAK_ALERT_KIND } from "@/lib/tungsten-break-alert-shared";
 import {
+  inboxPath,
+  isInboxOwner,
   markAllInboxRead,
   markAllInboxUnread,
   markInboxMessageRead,
@@ -74,7 +76,7 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
     if (message.linkPath) router.push(message.linkPath);
   }
 
-  if (!employeeId || !/^\d+$/.test(employeeId)) return null;
+  if (!employeeId || !isInboxOwner(employeeId)) return null;
 
   return (
     <div className={styles.wrap} ref={rootRef}>
@@ -148,7 +150,7 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
             className={styles.seeAll}
             onClick={() => {
               setOpen(false);
-              router.push("/employee-dashboard/inbox");
+              router.push(inboxPath(employeeId));
             }}
           >
             See all in Inbox

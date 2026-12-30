@@ -20,7 +20,11 @@ import { isCeoOrgRole, isManagerOrgRole, isTeamLeadOrgRole } from "@/lib/org-rol
 import { isHrDepartment } from "@/lib/access-control/hr-access";
 import { sameOrgDeptFamily } from "@/lib/access-control/data-scope";
 import { HIERARCHY_TABLE } from "@/lib/employee-hierarchy-table";
-import { ensureEmployeeInboxTable, insertInboxMessage } from "@/lib/employee-inbox";
+import {
+  ensureEmployeeInboxTable,
+  insertInboxMessage,
+  type EmployeeInboxMessage,
+} from "@/lib/employee-inbox";
 import {
   evaluateSessionTrips,
   isAdminStaffDepartment,
@@ -921,6 +925,94 @@ async function loadScope() {
   const recipients = await loadRecipients(employees);
   scopeCache = { at: Date.now(), employees, recipients };
   return scopeCache;
+}
+
+const ADMIN_INBOX_LIMIT = 500;
+/** Reserved inbox owner that keeps the admin portal's own read state. */
+const ADMIN_INBOX_OWNER = 0;
+
+/** Newest alerts from every department, for the admin portal. */
+export async function listAdminTungstenInbox(): Promise<EmployeeInboxMessage[]> {
+  const settings = await loadTungstenAlertSettings();
+  if (!settings.on) return [];
+  await ensureTables();
+  await ensureEmployeeInboxTable();
+  const [list, reads] = await Promise.all([
+    rows(`SELECT * FROM ${TABLE} ORDER BY id DESC LIMIT ${ADMIN_INBOX_LIMIT}`),
+    rows(
+      `SELECT source_id, read_at FROM hrm_employee_inbox WHERE employee_id = ? AND kind = ?`,
+      [ADMIN_INBOX_OWNER, TUNGSTEN_BREAK_ALERT_KIND],
+    ),
+  ]);
+  const readAt = new Map(reads.filter((r) => r.read_at).map((r) => [Number(r.source_id), String(r.read_at)]));
+  const out: EmployeeInboxMessage[] = [];
+  for (const r of list) {
+    const d = parseDetails(r);
+    if (!d || !settings.cases[alertCaseOf(d)]) continue;
+    const { title, body } = buildAlertMessage(d);
+    out.push({
+      id: d.id,
+      kind: TUNGSTEN_BREAK_ALERT_KIND,
+      title,
+      body,
+      linkPath: `/admin/inbox?alert=${d.id}`,
+      readAt: readAt.get(d.id) ?? null,
+      createdAt: str(r.created_at) || d.firstPunch.at,
+      alert: d,
+    });
+  }
+  return out.sort(
+    (a, b) => (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0) || b.id - a.id,
+  );
+}
+
+/** Marks one alert, or all of them when `alertId` is omitted, as read for admin. */
+export async function markAdminTungstenInboxRead(alertId?: number): Promise<void> {
+  const unread = (await listAdminTungstenInbox()).filter(
+    (m) => !m.readAt && (alertId == null || m.id === alertId),
+  );
+  if (!unread.length) return;
+  const now = sqlStamp(Date.now());
+  const values = unread.map((m) => [
+    ADMIN_INBOX_OWNER,
+    TUNGSTEN_BREAK_ALERT_KIND,
+    m.title.slice(0, 180),
+    m.body.slice(0, 1000),
+    m.linkPath,
+    m.id,
+    now,
+    now,
+  ]);
+  if (isMongo()) {
+    const first = await mongoNextId("hrm_employee_inbox");
+    await (await getMongoDb()).collection("hrm_employee_inbox").insertMany(
+      values.map((v, i) => ({
+        id: first + i,
+        employee_id: v[0],
+        kind: v[1],
+        title: v[2],
+        body: v[3],
+        link_path: v[4],
+        source_id: v[5],
+        read_at: v[6],
+        created_at: v[7],
+      })),
+    );
+    return;
+  }
+  await pool.query(
+    `INSERT INTO hrm_employee_inbox (employee_id, kind, title, body, link_path, source_id, read_at, created_at)
+     VALUES ${values.map(() => "(?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
+    values.flat(),
+  );
+}
+
+export async function markAdminTungstenInboxUnread(): Promise<void> {
+  await ensureEmployeeInboxTable();
+  await pool.query(`DELETE FROM hrm_employee_inbox WHERE employee_id = ? AND kind = ?`, [
+    ADMIN_INBOX_OWNER,
+    TUNGSTEN_BREAK_ALERT_KIND,
+  ]);
 }
 
 /** Alerts among `ids` that this viewer may currently see. */

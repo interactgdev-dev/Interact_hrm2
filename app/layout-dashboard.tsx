@@ -4,7 +4,7 @@ import { useRouter, usePathname } from "next/navigation";
 import styles from "./layout-dashboard.module.css";
 import "./globals.css";
 import "./dashboard/nexatech-theme.module.css";
-import { FaTachometerAlt, FaUserShield, FaCalendarAlt, FaClock, FaUserPlus, FaIdBadge, FaListAlt, FaClipboardList, FaBuilding, FaCog, FaUser, FaChartBar, FaKey, FaCalendarCheck, FaEdit, FaFileAlt, FaWallet, FaChartLine, FaNotesMedical, FaExchangeAlt, FaTicketAlt, FaFolderOpen, FaDesktop, FaImages, FaLock, FaUnlock, FaSearch } from "react-icons/fa";
+import { FaTachometerAlt, FaUserShield, FaCalendarAlt, FaClock, FaUserPlus, FaIdBadge, FaListAlt, FaClipboardList, FaBuilding, FaCog, FaUser, FaChartBar, FaKey, FaCalendarCheck, FaEdit, FaFileAlt, FaWallet, FaChartLine, FaNotesMedical, FaExchangeAlt, FaTicketAlt, FaFolderOpen, FaDesktop, FaImages, FaLock, FaUnlock, FaSearch, FaInbox } from "react-icons/fa";
 import { FiChevronDown, FiChevronRight } from "react-icons/fi";
 
 const SIDEBAR_LOCK_KEY = "hrm-admin-sidebar-locked";
@@ -18,6 +18,9 @@ import {
 	saveCompanyLogo,
 } from "./shell-branding-api";
 import { toastError } from "@/lib/app-toast";
+import { NotificationBell } from "./employee-dashboard/components/NotificationBell";
+import { InboxToastHost } from "./employee-dashboard/components/InboxToastHost";
+import { ADMIN_INBOX_ID } from "@/lib/inbox-store";
 import { ADMIN_PATH_TO_EMPLOYEE } from "@/lib/access-control/menu-registry";
 import {
 	isEmployeeBrowserSession,
@@ -53,6 +56,7 @@ const sidebarLinks = [
 		links: [
 			{ name: "Dashboard", path: "/dashboard", icon: <FaTachometerAlt /> },
 			{ name: "Admin", path: "/admin", icon: <FaUserShield /> },
+			{ name: "Inbox", path: "/admin/inbox", icon: <FaInbox /> },
 		],
 	},
 	{
@@ -218,6 +222,7 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 		[navGroups, tabQuery],
 	);
 	const [accessRestricted, setAccessRestricted] = React.useState(false);
+	const [inboxOwner, setInboxOwner] = React.useState("");
 	const router = useRouter();
 	const pathname = usePathname();
 	const isTimePage = pathname === "/time";
@@ -311,6 +316,9 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 		if (isAdminBrowserSession()) {
 			markAdminPortal();
 			setAccessRestricted(false);
+			setInboxOwner(ADMIN_INBOX_ID);
+		} else {
+			setInboxOwner("");
 		}
 	}, [pathname]);
 
@@ -416,6 +424,7 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 				</div>
 				<div className={styles.topBarMain}>
 				<div className={styles.topBarRight}>
+					<NotificationBell employeeId={inboxOwner} />
 					<div className={styles.topBarProfile}>
 						<EmployeeAvatar
 							name="Admin"
@@ -854,6 +863,7 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 					</main>
 				</div>
 			</div>
+			<InboxToastHost employeeId={inboxOwner} />
 		</>
 	);
 }

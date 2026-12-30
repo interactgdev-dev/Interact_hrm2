@@ -154,6 +154,17 @@
   gap: 8px;
 }
 
+/* Keep the notification panel on screen on narrow phones. */
+@media (max-width: 560px) {
+  .topBarRight [role="dialog"][aria-label="Notifications"] {
+    position: fixed;
+    top: 60px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+  }
+}
+
 .sidebarTitle,
 .topBarBrandText {
   font-size: 1.0625rem;
