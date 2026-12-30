@@ -252,7 +252,7 @@ function orgFamilyEmployees(emp: EmpRow, all: EmpRow[]): EmpRow[] {
 
 /**
  * Dept head / CEO by org map:
- * Max → HIT + HR + Medical Billing + Finance | Mubeen → IT + CEst. (+ Marketing) | Joe → DM
+ * Max → HIT + HR + Medical Billing + Finance | Mubeen → IT + CEst. + RPA (+ Marketing) | Joe → DM
  */
 function findDeptHeadCeo(all: EmpRow[], chip: string | null): EmpRow | null {
   if (!chip) return null;
@@ -387,6 +387,10 @@ export async function getEmployeeHierarchy(
       reportsToRow = all.find((e) => e.id === explicitManagerId) ?? null;
     } else {
       reportsToRow = inferReportsTo(emp, deptEmployees);
+      if (!reportsToRow && deptHead && chip === "RPA" && roleRank(emp.role) > 1) {
+        // RPA staff without a lead in RPA report straight to their CEO.
+        reportsToRow = deptHead;
+      }
       if (!reportsToRow) {
         reportsToRow = inferReportsTo(emp, all);
       }

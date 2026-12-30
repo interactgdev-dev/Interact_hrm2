@@ -201,6 +201,10 @@ export function isHrDepartmentSubmitter(
   return Boolean(id && hrIds.has(id));
 }
 
+/** Departments whose CEO also sees non-leave tickets. */
+const ALL_TICKETS_CHIPS = new Set(["rpa"]);
+const GUARD_POLICY_TICKET_TYPES = new Set(["guard_policy_alert", "guard_keyword_alert"]);
+
 function isLeaveTicket(ticketType?: string | null): boolean {
   return String(ticketType || "").toLowerCase() === "leave";
 }
@@ -241,7 +245,13 @@ export function filterTicketsForInbox<
     // Pure dept head (Joe/Max/Mubeen) opening HR-mode inbox → owned leave + direct reports.
     if (head?.headHint && !viewer.isHrStaff) {
       return tickets.filter((t) => {
-        if (!isLeaveTicket(t.ticket_type)) return false;
+        if (!isLeaveTicket(t.ticket_type)) {
+          const chip = empChips?.get(String(t.employee_id || "").trim());
+          return (
+            !GUARD_POLICY_TICKET_TYPES.has(String(t.ticket_type || "")) &&
+            Boolean(chip && ALL_TICKETS_CHIPS.has(chip.toLowerCase()) && owned.has(chip.toLowerCase()))
+          );
+        }
         const empId = String(t.employee_id || "").trim();
         if (reportsToMe.has(empId)) return true;
         if (!empChips || owned.size === 0) return false;

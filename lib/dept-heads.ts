@@ -1,7 +1,7 @@
 /**
  * Org dept heads / CEOs:
  * Max Miles → HIT + HR + Medical Billing + Finance
- * Mubeen → IT + Marketing + CEst.
+ * Mubeen → IT + Marketing + CEst. + RPA
  * Joe White → DM (Data Mining)
  */
 
@@ -13,6 +13,7 @@ export const DEPT_HEAD_NAME_HINT: Record<string, string> = {
   IT: "mubeen",
   Marketing: "mubeen",
   "CEst.": "mubeen",
+  RPA: "mubeen",
   HIT: "max",
   HR: "max",
   "Medical Billing": "max",
@@ -23,7 +24,7 @@ export const DEPT_HEAD_NAME_HINT: Record<string, string> = {
 /** Chips owned by each head hint. */
 export const HEAD_OWNED_CHIPS: Record<string, string[]> = {
   max: ["HIT", "HR", "Medical Billing", "Finance"],
-  mubeen: ["IT", "CEst."],
+  mubeen: ["IT", "CEst.", "RPA"],
   joe: ["DM"],
 };
 

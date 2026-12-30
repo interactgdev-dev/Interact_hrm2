@@ -964,7 +964,7 @@ export default function AdminTicketsPage({ inboxMode = "admin" }: TicketsPagePro
               <p className={adminStyles.muted} style={{ marginTop: 8 }}>
                 You cannot approve or reject your own{" "}
                 {selected.ticket_type === "leave" ? "leave" : "ticket"}. Ask your
-                department head / CEO (HR/HIT → Max Miles, IT/Marketing/CEst →
+                department head / CEO (HR/HIT → Max Miles, IT/Marketing/CEst/RPA →
                 Mubeen, DM → Joe White).
               </p>
             ) : null}

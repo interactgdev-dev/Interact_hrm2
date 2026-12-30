@@ -781,11 +781,12 @@ export const ORG_CEO_NAME_HINTS = ["Joe", "Max", "Mubeen"] as const;
 /**
  * Department manager map (display keys).
  * Marketing is folded under IT (not a separate manager chip bucket).
- * Mubeen → IT + Marketing + CEst. | Max → HIT + HR + Medical Billing + Finance | Joe → DM (Data Mining)
+ * Mubeen → IT + Marketing + CEst. + RPA | Max → HIT + HR + Medical Billing + Finance | Joe → DM (Data Mining)
  */
 export const ORG_DEPT_MANAGER_NAME: Record<string, string> = {
   IT: "Mubeen",
   "CEst.": "Mubeen",
+  RPA: "Mubeen",
   HIT: "Max",
   HR: "Max",
   "Medical Billing": "Max",
@@ -830,6 +831,7 @@ export function orgDeptChipLabel(departmentName: string | undefined | null): str
   }
   if (t === "it" || t === "tech" || t.includes("technology")) return "IT";
   if (t === "cest" || t === "c est") return "CEst.";
+  if (t === "rpa") return "RPA";
   if (t === "hit") return "HIT";
   if (t === "hr" || t === "human resources") return "HR";
   if (
@@ -880,7 +882,7 @@ export function listOrgDeptChips(employees: DemoEmployee[]): string[] {
     if (!seen.has(key)) seen.set(key, label);
   }
   // Prefer known order, then the rest A–Z
-  const preferred = ["IT", "CEst.", "HIT", "HR", "Medical Billing", "Finance", "DM"];
+  const preferred = ["IT", "CEst.", "RPA", "HIT", "HR", "Medical Billing", "Finance", "DM"];
   const rest = [...seen.values()]
     .filter((l) => !preferred.some((p) => p.toLowerCase() === l.toLowerCase()))
     .sort((a, b) => a.localeCompare(b));

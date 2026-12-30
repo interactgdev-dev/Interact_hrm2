@@ -121,8 +121,17 @@ export async function GET(req: NextRequest) {
       sql += ` WHERE ${clauses.join(" AND ")}`;
     }
 
+    const viewer = viewerId ? await loadHrTicketViewer(viewerId) : null;
+    // A CEO's tickets are filtered below, so the limit must apply after that filter.
+    const limitAfterFilter =
+      inbox === "hr" &&
+      !employeeId &&
+      !ticketId &&
+      Boolean(viewer?.deptHead?.headHint) &&
+      !viewer?.isHrStaff;
+
     // Fetch a wide window; final newest-first sort uses updated/resolved/requested.
-    sql += ` ORDER BY id DESC LIMIT ${limit}`;
+    sql += ` ORDER BY id DESC LIMIT ${limitAfterFilter ? Math.max(limit, 1000) : limit}`;
 
     const [rows]: unknown[] = await query(sql, params);
     const POLICY_TYPES = new Set(["guard_policy_alert", "guard_keyword_alert"]);
@@ -138,7 +147,6 @@ export async function GET(req: NextRequest) {
 
     const hrIds = await getHrEmployeeIdSet();
     const empChips = await getEmployeeDeptChipMap();
-    const viewer = viewerId ? await loadHrTicketViewer(viewerId) : null;
 
     // Single-ticket fetch: owner or HR inbox viewer (for HR tickets) or admin (non-HR).
     if (ticketId) {
@@ -207,13 +215,14 @@ export async function GET(req: NextRequest) {
       );
       directReportIds = new Set(await listDirectReportIds(viewer.employeeId));
     }
-    const filtered = filterTicketsForInbox(tickets, {
+    const inScope = filterTicketsForInbox(tickets, {
       inbox,
       viewer,
       hrIds,
       empChips,
       directReportIds,
     });
+    const filtered = limitAfterFilter ? inScope.slice(0, limit) : inScope;
 
     // Per-ticket moderation flags (HR Manager may view all leave but approve only in-scope).
     const metaMap = await getEmployeeTicketMetaMap(
