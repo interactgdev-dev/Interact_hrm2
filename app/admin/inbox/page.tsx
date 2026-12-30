@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import LayoutDashboard from "@/app/layout-dashboard";
+import { BackToDashboard } from "@/app/employee-dashboard/components/BackToDashboard";
 import { TungstenAlertCard } from "@/app/employee-dashboard/inbox/TungstenAlertCard";
 import styles from "@/app/employee-dashboard/inbox/inbox.module.css";
 import { isAdminBrowserSession } from "@/lib/access-control/employee-shell";
@@ -75,6 +76,7 @@ function AdminInbox() {
 
   return (
     <div className={styles.page} style={{ paddingTop: 24 }}>
+      <BackToDashboard href="/dashboard" />
       <h1 className={styles.title}>Inbox</h1>
       <p className={styles.sub}>Attendance alerts from all departments.</p>
       {messages.length ? (

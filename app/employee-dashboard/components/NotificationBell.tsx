@@ -7,6 +7,7 @@ import { parseTicketInstant } from "@/lib/ticket-time";
 import { SERVER_TIMEZONE } from "@/lib/timezone";
 import { TUNGSTEN_BREAK_ALERT_KIND } from "@/lib/tungsten-break-alert-shared";
 import {
+  announceAlertOpened,
   inboxPath,
   isInboxOwner,
   markAllInboxRead,
@@ -73,6 +74,7 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
   function openMessage(message: InboxMessage) {
     if (!message.readAt) void markInboxMessageRead(message.id);
     setOpen(false);
+    if (message.alert) announceAlertOpened(message.alert.id);
     if (message.linkPath) router.push(message.linkPath);
   }
 

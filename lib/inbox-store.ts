@@ -243,6 +243,12 @@ export function dismissInboxToast(alertId: number) {
   set({ toasts: state.toasts.filter((id) => id !== alertId) });
 }
 
+/** Lets an already-mounted Inbox card expand when its alert is opened again from the bell. */
+export const OPEN_ALERT_EVENT = "hrm-inbox-open-alert";
+export function announceAlertOpened(alertId: number) {
+  window.dispatchEvent(new CustomEvent(OPEN_ALERT_EVENT, { detail: alertId }));
+}
+
 export function clearInboxToasts() {
   if (state.toasts.length) set({ toasts: [] });
 }

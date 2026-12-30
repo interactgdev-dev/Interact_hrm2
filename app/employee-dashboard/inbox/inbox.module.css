@@ -134,14 +134,36 @@
   color: #b91c1c;
 }
 
-.alertCard {
-  cursor: default;
+.alertHead {
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.alertHead:focus-visible {
+  outline: 2px solid #c2410c;
+  outline-offset: 4px;
+}
+
+.alertSide {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: #64748b;
+  transition: transform 0.2s ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
 }
 
 .alertUnread {
   border-color: #f5c6a5;
   background: #fffaf6;
-  cursor: pointer;
 }
 
 .alertFocused {
@@ -154,10 +176,15 @@
 }
 
 .alertFrom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
   color: #c2410c;
 }
 
 .alertBadge {
+  padding: 1px 8px;
   background: #ffedd5;
   color: #c2410c;
 }
@@ -192,18 +219,6 @@
   color: #c2410c;
 }
 
-.readBtn {
-  border: 1px solid #e2e8f0;
-  background: #fff;
-  color: #334155;
-  border-radius: 999px;
-  padding: 3px 10px;
-  font-size: 11px;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-}
-
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -235,11 +250,15 @@
 }
 
 @media (max-width: 560px) {
-  .alertCard .cardTop {
+  .alertTop {
     flex-direction: column;
     gap: 4px;
   }
-  .alertCard .alertAvatar {
+  .alertSide {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .alertAvatar {
     display: none;
   }
   .fields {
