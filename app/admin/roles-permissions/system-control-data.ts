@@ -1,3 +1,5 @@
+import { TUNGSTEN_ALERT_CASES, TUNGSTEN_BREAK_ALERT_FEATURE } from "@/lib/tungsten-break-alert-shared";
+
 export type TabId = "roles" | "permissions" | "features" | "backlog";
 
 export type RoleDef = {
@@ -56,6 +58,8 @@ export type GlobalFeature = {
   name: string;
   desc: string;
   on: boolean;
+  /** Shown as an option under this feature and only effective while it is ON. */
+  parentKey?: string;
 };
 
 const PERM_HINTS: Record<string, string> = {
@@ -547,6 +551,19 @@ export const GLOBAL_FEATURES: GlobalFeature[] = [
     desc: "ON = every role (CEO, Team Lead, HR Manager, etc.) only sees the default employee dashboard. OFF = each role keeps its own menus from permissions.",
     on: true,
   },
+  {
+    key: TUNGSTEN_BREAK_ALERT_FEATURE,
+    name: "Tungsten break alerts",
+    desc: "ON = HR and department CEOs get Inbox, bell and pop-up alerts when a clocked-in employee punches on Tungsten in any of the cases switched on below. Alerts about HR staff go only to their reporting manager. OFF = no alerts are created or shown.",
+    on: true,
+  },
+  ...TUNGSTEN_ALERT_CASES.map(({ key, name, desc, on }) => ({
+    key,
+    name,
+    desc,
+    on,
+    parentKey: TUNGSTEN_BREAK_ALERT_FEATURE,
+  })),
   { key: "biometric", name: "Biometric face clock-in", desc: "Require face verify on clock in/out", on: true },
   { key: "tungsten", name: "Tungsten IN/OUT sync", desc: "Punch reconciliation page", on: true },
   { key: "prayer", name: "Prayer break tracking", desc: "Prayer module on employee time page", on: true },

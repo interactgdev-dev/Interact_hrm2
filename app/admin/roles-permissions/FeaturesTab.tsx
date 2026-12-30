@@ -12,6 +12,11 @@ type Props = {
 };
 
 export default function FeaturesTab({ features, onToggle, onSave, readOnly }: Props) {
+  const byKey = new Map(features.map((f) => [f.key, f]));
+  const parentOf = (f: GlobalFeature) => (f.parentKey ? byKey.get(f.parentKey) : undefined);
+  const optionsOf = (f: GlobalFeature) => features.filter((o) => o.parentKey === f.key);
+  const ordered = features.filter((f) => !parentOf(f)).flatMap((f) => [f, ...optionsOf(f)]);
+
   return (
     <div className={styles.panelBody}>
       <div className={styles.sectionHead}>
@@ -42,26 +47,47 @@ export default function FeaturesTab({ features, onToggle, onSave, readOnly }: Pr
             </tr>
           </thead>
           <tbody>
-            {features.map((feat) => (
-              <tr key={feat.key}>
-                <td className={styles.featureNameCell}>{feat.name}</td>
-                <td className={styles.mutedCell}>{feat.desc}</td>
-                <td>
-                  <label className={styles.toggle}>
-                    <input
-                      type="checkbox"
-                      checked={feat.on}
-                      disabled={readOnly}
-                      onChange={() => onToggle(feat.key)}
-                    />
-                    <span className={styles.toggleSlider} />
-                  </label>
-                  <span className={`${styles.statusPill} ${feat.on ? styles.statusOn : styles.statusOff}`}>
-                    {feat.on ? "ON" : "OFF"}
-                  </span>
-                </td>
-              </tr>
-            ))}
+            {ordered.map((feat) => {
+              const parent = parentOf(feat);
+              const paused = Boolean(parent && !parent.on);
+              const options = optionsOf(feat);
+              const activeCount = options.filter((o) => o.on).length;
+              return (
+                <tr
+                  key={feat.key}
+                  className={parent ? `${styles.featureOptionRow} ${paused ? styles.featureOptionPaused : ""}` : undefined}
+                >
+                  <td className={styles.featureNameCell}>{feat.name}</td>
+                  <td className={styles.mutedCell}>
+                    {feat.desc}
+                    {options.length > 0 && (
+                      <span className={styles.featureOptionSummary}>
+                        {!feat.on
+                          ? "Turn this on to choose which cases send alerts."
+                          : activeCount === 0
+                            ? "No cases selected, so no alerts will be sent."
+                            : `${activeCount} of ${options.length} cases selected.`}
+                      </span>
+                    )}
+                  </td>
+                  <td>
+                    <label className={styles.toggle}>
+                      <input
+                        type="checkbox"
+                        aria-label={parent ? `${parent.name}: ${feat.name}` : feat.name}
+                        checked={feat.on}
+                        disabled={readOnly || paused}
+                        onChange={() => onToggle(feat.key)}
+                      />
+                      <span className={styles.toggleSlider} />
+                    </label>
+                    <span className={`${styles.statusPill} ${feat.on ? styles.statusOn : styles.statusOff}`}>
+                      {feat.on ? "ON" : "OFF"}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

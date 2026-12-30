@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { FaInbox } from "react-icons/fa";
+import { useInbox } from "@/lib/inbox-store";
 import styles from "./inbox-notice-banner.module.css";
 
 type Props = {
@@ -9,48 +9,11 @@ type Props = {
   onNavigate: (path: string) => void;
 };
 
-type InboxMessage = {
-  title?: string;
-  body?: string;
-  readAt?: string | null;
-};
-
 export function InboxNoticeBanner({ employeeId, onNavigate }: Props) {
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [preview, setPreview] = useState("");
-
-  useEffect(() => {
-    if (!employeeId || !/^\d+$/.test(employeeId)) {
-      setUnreadCount(0);
-      setPreview("");
-      return;
-    }
-    let cancelled = false;
-    fetch("/api/employee-inbox", {
-      cache: "no-store",
-      headers: {
-        "x-employee-id": employeeId,
-        "x-hrm-employee-id": employeeId,
-      },
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (cancelled || !data?.success) return;
-        const messages = Array.isArray(data.messages) ? (data.messages as InboxMessage[]) : [];
-        const unread = messages.filter((message) => !message.readAt);
-        setUnreadCount(unread.length || Number(data.unreadCount) || 0);
-        setPreview(String(unread[0]?.title || ""));
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setUnreadCount(0);
-          setPreview("");
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [employeeId]);
+  const { messages } = useInbox(String(employeeId || ""));
+  const unread = messages.filter((message) => !message.readAt);
+  const unreadCount = unread.length;
+  const preview = String(unread[0]?.title || "");
 
   if (!unreadCount) return null;
 

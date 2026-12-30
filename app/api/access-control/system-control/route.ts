@@ -191,6 +191,8 @@ export async function PUT(req: NextRequest) {
         return deny("Missing permission: system.features.edit");
       }
       const features = Array.isArray(body.features) ? body.features : [];
+      const alerts = await import("@/lib/tungsten-break-alerts");
+      const alertsBefore = await alerts.loadTungstenAlertSettings();
       await saveGlobalFeatures(
         features.map((f: any) => ({
           key: String(f.key || ""),
@@ -199,6 +201,12 @@ export async function PUT(req: NextRequest) {
           desc: f.desc ? String(f.desc) : undefined,
         })),
       );
+      try {
+        await alerts.recordTungstenAlertSwitch(alertsBefore, await alerts.loadTungstenAlertSettings());
+      } catch (err) {
+        // The switch itself is saved; the next alert run records the change.
+        console.error("[tungsten-alerts] could not record switch change:", err);
+      }
       return NextResponse.json({ success: true });
     }
 

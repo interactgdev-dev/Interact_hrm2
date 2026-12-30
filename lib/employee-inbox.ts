@@ -1,5 +1,9 @@
 import type { RowDataPacket, ResultSetHeader } from "mysql2";
 import { pool } from "@/lib/db";
+import {
+  TUNGSTEN_BREAK_ALERT_KIND,
+  type TungstenBreakAlertDetails,
+} from "@/lib/tungsten-break-alert-shared";
 
 export const DOCUMENT_REMINDER_KIND = "document_reminder";
 
@@ -11,6 +15,7 @@ export type EmployeeInboxMessage = {
   linkPath: string | null;
   readAt: string | null;
   createdAt: string | null;
+  alert?: TungstenBreakAlertDetails;
 };
 
 let ensurePromise: Promise<void> | null = null;
@@ -161,13 +166,35 @@ export async function listEmployeeInbox(
 ): Promise<EmployeeInboxMessage[]> {
   await backfillDocumentReminders(employeeId);
   const [rows] = await pool.execute<RowDataPacket[]>(
-    `SELECT id, kind, title, body, link_path, read_at, created_at
+    `SELECT id, kind, title, body, link_path, source_id, read_at, created_at
      FROM hrm_employee_inbox
      WHERE employee_id = ?
      ORDER BY created_at DESC, id DESC`,
     [employeeId],
   );
-  return rows.map(mapMessage);
+  const alertIds = rows
+    .filter((row) => row.kind === TUNGSTEN_BREAK_ALERT_KIND)
+    .map((row) => Number(row.source_id));
+  if (!alertIds.length) return rows.map(mapMessage);
+
+  // Re-check HR/CEO scope on every read; hide alerts if the check fails.
+  let visible = new Map<number, TungstenBreakAlertDetails>();
+  try {
+    const { loadVisibleTungstenAlerts } = await import("@/lib/tungsten-break-alerts");
+    visible = await loadVisibleTungstenAlerts(employeeId, alertIds);
+  } catch (err) {
+    console.error("[tungsten-alerts] could not load alerts:", err);
+  }
+  const out: EmployeeInboxMessage[] = [];
+  for (const row of rows) {
+    if (row.kind !== TUNGSTEN_BREAK_ALERT_KIND) {
+      out.push(mapMessage(row));
+      continue;
+    }
+    const alert = visible.get(Number(row.source_id));
+    if (alert) out.push({ ...mapMessage(row), alert });
+  }
+  return out;
 }
 
 export async function countUnreadInbox(employeeId: number): Promise<number> {

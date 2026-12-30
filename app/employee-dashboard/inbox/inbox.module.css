@@ -133,3 +133,116 @@
 .error {
   color: #b91c1c;
 }
+
+.alertCard {
+  cursor: default;
+}
+
+.alertUnread {
+  border-color: #f5c6a5;
+  background: #fffaf6;
+  cursor: pointer;
+}
+
+.alertFocused {
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.25);
+}
+
+.alertAvatar {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.alertFrom {
+  color: #c2410c;
+}
+
+.alertBadge {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px 16px;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #eef2f6;
+  border-radius: 12px;
+}
+
+.field dt {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748b;
+}
+
+.field dd {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.field dd.fieldStrong {
+  color: #c2410c;
+}
+
+.readBtn {
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.filterBtn {
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #475569;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.filterActive {
+  background: #611f69;
+  border-color: #611f69;
+  color: #fff;
+}
+
+.markAll {
+  margin-left: auto;
+}
+
+@media (max-width: 560px) {
+  .alertCard .cardTop {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .alertCard .alertAvatar {
+    display: none;
+  }
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}

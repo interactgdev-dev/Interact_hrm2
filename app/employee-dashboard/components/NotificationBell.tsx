@@ -1,20 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FaBell } from "react-icons/fa";
 import { parseTicketInstant } from "@/lib/ticket-time";
 import { SERVER_TIMEZONE } from "@/lib/timezone";
+import { TUNGSTEN_BREAK_ALERT_KIND } from "@/lib/tungsten-break-alert-shared";
+import {
+  markAllInboxRead,
+  markAllInboxUnread,
+  markInboxMessageRead,
+  setInboxBellOpen,
+  useInbox,
+  type InboxMessage,
+} from "@/lib/inbox-store";
 import styles from "./notification-bell.module.css";
 
-type InboxMessage = {
-  id: number;
-  title: string;
-  body: string;
-  linkPath: string | null;
-  readAt: string | null;
-  createdAt: string | null;
-};
+const PANEL_LIMIT = 30;
 
 function formatWhen(value: string | null) {
   if (!value) return "";
@@ -29,56 +31,28 @@ function formatWhen(value: string | null) {
   });
 }
 
-export function notifyInboxChanged() {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new Event("hrm-inbox-changed"));
-}
-
 export function NotificationBell({ employeeId }: { employeeId: string }) {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<InboxMessage[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [ringing, setRinging] = useState(false);
+  const { messages, busy, arrivals, refresh } = useInbox(employeeId);
+  const lastArrivals = useRef(arrivals);
 
   const unreadCount = messages.filter((message) => !message.readAt).length;
 
-  const load = useCallback(async () => {
-    if (!employeeId || !/^\d+$/.test(employeeId)) {
-      setMessages([]);
-      return;
-    }
-    try {
-      const res = await fetch("/api/employee-inbox", {
-        cache: "no-store",
-        headers: {
-          "x-employee-id": employeeId,
-          "x-hrm-employee-id": employeeId,
-        },
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) return;
-      setMessages(Array.isArray(data.messages) ? data.messages : []);
-    } catch {
-      /* keep last known list */
-    }
-  }, [employeeId]);
-
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 20000);
-    const onChange = () => void load();
-    window.addEventListener("hrm-inbox-changed", onChange);
-    window.addEventListener("focus", onChange);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("hrm-inbox-changed", onChange);
-      window.removeEventListener("focus", onChange);
-    };
-  }, [load]);
+    if (arrivals === lastArrivals.current) return;
+    lastArrivals.current = arrivals;
+    if (!arrivals) return;
+    setRinging(true);
+    const timer = window.setTimeout(() => setRinging(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [arrivals]);
 
   useEffect(() => {
     if (!open) return;
+    setInboxBellOpen(true);
     const onPointer = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -88,37 +62,14 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
     return () => {
+      setInboxBellOpen(false);
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
-  async function patchInbox(body: Record<string, unknown>) {
-    if (!employeeId) return;
-    setBusy(true);
-    try {
-      const res = await fetch("/api/employee-inbox", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          "x-employee-id": employeeId,
-          "x-hrm-employee-id": employeeId,
-        },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) return;
-      await load();
-      notifyInboxChanged();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function openMessage(message: InboxMessage) {
-    if (!message.readAt) {
-      await patchInbox({ messageId: message.id });
-    }
+  function openMessage(message: InboxMessage) {
+    if (!message.readAt) void markInboxMessageRead(message.id);
     setOpen(false);
     if (message.linkPath) router.push(message.linkPath);
   }
@@ -129,7 +80,7 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
     <div className={styles.wrap} ref={rootRef}>
       <button
         type="button"
-        className={`${styles.bellBtn} ${unreadCount ? styles.bellUnread : ""}`}
+        className={`${styles.bellBtn} ${unreadCount ? styles.bellUnread : ""} ${ringing ? styles.bellRing : ""}`}
         aria-label={
           unreadCount
             ? `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}`
@@ -138,31 +89,33 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
         aria-expanded={open}
         onClick={() => {
           setOpen((current) => !current);
-          if (!open) void load();
+          if (!open) void refresh();
         }}
       >
         <FaBell />
         {unreadCount ? (
-          <span className={styles.badge}>{unreadCount > 9 ? "9+" : unreadCount}</span>
+          <span key={unreadCount} className={styles.badge}>
+            {unreadCount > 9 ? "9+" : unreadCount}
+          </span>
         ) : null}
       </button>
 
       {open ? (
         <div className={styles.panel} role="dialog" aria-label="Notifications">
           <div className={styles.panelHead}>
-            <strong>Notifications</strong>
+            <strong>Notifications{unreadCount ? ` (${unreadCount} new)` : ""}</strong>
             <div className={styles.actions}>
               <button
                 type="button"
                 disabled={busy || unreadCount === 0}
-                onClick={() => void patchInbox({ action: "markAllRead" })}
+                onClick={() => void markAllInboxRead()}
               >
                 Mark all read
               </button>
               <button
                 type="button"
                 disabled={busy || messages.length === 0 || unreadCount === messages.length}
-                onClick={() => void patchInbox({ action: "markAllUnread" })}
+                onClick={() => void markAllInboxUnread()}
               >
                 Mark all unread
               </button>
@@ -172,13 +125,17 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
             {messages.length === 0 ? (
               <p className={styles.empty}>No notifications yet.</p>
             ) : (
-              messages.map((message) => (
+              messages.slice(0, PANEL_LIMIT).map((message) => (
                 <button
                   key={message.id}
                   type="button"
                   className={`${styles.item} ${message.readAt ? "" : styles.itemUnread}`}
-                  onClick={() => void openMessage(message)}
+                  onClick={() => openMessage(message)}
                 >
+                  {message.readAt ? null : <span className={styles.unreadDot} aria-hidden />}
+                  {message.kind === TUNGSTEN_BREAK_ALERT_KIND ? (
+                    <span className={styles.alertTag}>Attendance Alert</span>
+                  ) : null}
                   <span className={styles.itemTitle}>{message.title}</span>
                   <span className={styles.itemBody}>{message.body}</span>
                   <span className={styles.itemTime}>{formatWhen(message.createdAt)}</span>
@@ -186,6 +143,16 @@ export function NotificationBell({ employeeId }: { employeeId: string }) {
               ))
             )}
           </div>
+          <button
+            type="button"
+            className={styles.seeAll}
+            onClick={() => {
+              setOpen(false);
+              router.push("/employee-dashboard/inbox");
+            }}
+          >
+            See all in Inbox
+          </button>
         </div>
       ) : null}
     </div>

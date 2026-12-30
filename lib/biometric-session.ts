@@ -110,8 +110,8 @@ export function biometricRequiredError(action: BiometricAction): string {
     break_end: "end break",
     prayer_start: "start prayer break",
     prayer_end: "end prayer break",
-    refreshment_start: "start refreshment",
-    refreshment_end: "end refreshment",
+    refreshment_start: "start rest room break",
+    refreshment_end: "end rest room break",
     meeting_start: "start meeting",
     meeting_end: "end meeting",
   };

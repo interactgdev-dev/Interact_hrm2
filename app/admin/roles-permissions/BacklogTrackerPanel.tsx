@@ -145,7 +145,7 @@ export default function BacklogTrackerPanel({ onBack }: Props) {
 
       <p className={styles.tip} style={{ marginTop: 8 }}>
         Company-wide: every employee who logs into HRM is tracked — login,
-        clock in/out, break/prayer/refreshment/meeting, face verify, clicks,
+        clock in/out, break/prayer/rest room/meeting, face verify, clicks,
         page views, uploads and downloads (with file copies). Search by any
         name, code, or PC — not limited to one person.
       </p>

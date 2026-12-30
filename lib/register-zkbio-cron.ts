@@ -4,12 +4,26 @@ import { existsSync } from "fs";
 import path from "path";
 import { runZkbioSync } from "@/lib/zkbio-sync-runner";
 
+/** When punches are synced outside this process, still check them every 30 minutes. */
+function registerAlertsOnlyCron(): void {
+  const g = globalThis as typeof globalThis & { __tungstenAlertInterval?: ReturnType<typeof setInterval> };
+  if (g.__tungstenAlertInterval) return;
+  const tick = () => {
+    void import("@/lib/tungsten-break-alerts")
+      .then((m) => m.runTungstenBreakAlertsSafely())
+      .catch((err) => console.error("[tungsten-alerts] could not start:", err));
+  };
+  g.__tungstenAlertInterval = setInterval(tick, 30 * 60 * 1000);
+  setTimeout(tick, 30_000);
+}
+
 /**
  * Starts the 30-minute ZKBio → MySQL interval. Node-only (not Edge).
  */
 export function registerZkbioCron(): void {
   if (process.env.ZKBIO_SYNC_AUTO_ENABLED === "false" || process.env.ZKBIO_SYNC_AUTO_ENABLED === "0") {
     console.log("[zkbio-sync] Auto sync off (ZKBIO_SYNC_AUTO_ENABLED=false).");
+    registerAlertsOnlyCron();
     return;
   }
 
@@ -20,6 +34,7 @@ export function registerZkbioCron(): void {
     console.log(
       "[zkbio-sync] Auto sync skipped (add scripts/zkbio-sync.local.env + zkbio_sync_punches.py to enable).",
     );
+    registerAlertsOnlyCron();
     return;
   }
 

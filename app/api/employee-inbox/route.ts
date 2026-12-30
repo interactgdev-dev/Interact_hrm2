@@ -55,8 +55,13 @@ export async function PATCH(req: NextRequest) {
       await markInboxUnread(employeeId);
     } else if (action === "markAllRead") {
       await markInboxRead(employeeId, null);
-    } else {
+    } else if (messageId && Number.isFinite(messageId) && messageId > 0) {
       await markInboxRead(employeeId, messageId);
+    } else {
+      return NextResponse.json(
+        { success: false, error: "messageId is required" },
+        { status: 400 },
+      );
     }
     const unreadCount = await countUnreadInbox(employeeId);
     return NextResponse.json({ success: true, unreadCount });
