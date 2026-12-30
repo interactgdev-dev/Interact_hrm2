@@ -14,3 +14,32 @@
   text-decoration: underline;
   color: #0d9488;
 }
+
+.shellRow {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 14px 24px 0;
+}
+
+.shellLink {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.shellRow:has(+ :global(main [data-back-to-dashboard])) {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .shellRow {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media print {
+  .shellRow {
+    display: none;
+  }
+}

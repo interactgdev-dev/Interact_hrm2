@@ -18,6 +18,7 @@ import {
 	saveCompanyLogo,
 } from "./shell-branding-api";
 import { toastError } from "@/lib/app-toast";
+import { ShellBackToDashboard } from "./employee-dashboard/components/BackToDashboard";
 import { NotificationBell } from "./employee-dashboard/components/NotificationBell";
 import { InboxToastHost } from "./employee-dashboard/components/InboxToastHost";
 import { ADMIN_INBOX_ID } from "@/lib/inbox-store";
@@ -856,6 +857,7 @@ export default function LayoutDashboard({ children }: { children: React.ReactNod
 				<div
 					className={`${styles.contentArea}${isTimePage ? ` ${styles.contentAreaTimePage}` : ""}${contentPushed ? ` ${styles.contentPushed}` : ""}`}
 				>
+					{pathname && pathname !== "/dashboard" ? <ShellBackToDashboard href="/dashboard" /> : null}
 					<main
 						className={`${styles.main} ${isTimePage ? styles.mainTimePage : ""}`}
 					>

@@ -47,6 +47,7 @@ import empStyles from "./emp-shell.module.css";
 import { fetchShellBranding } from "../shell-branding-api";
 import { EmployeeAvatar } from "../components/EmployeeAvatar";
 import { EmployeeProfileMenu } from "./components/EmployeeProfileMenu";
+import { ShellBackToDashboard } from "./components/BackToDashboard";
 import { NotificationBell } from "./components/NotificationBell";
 import { InboxToastHost } from "./components/InboxToastHost";
 import { MedicalPackageBadge } from "./components/MedicalPackageBadge";
@@ -1068,6 +1069,7 @@ export default function EmployeeDashboardLayout({ children }: { children: React.
           </div>
         )}
 
+        {pathname && !isDashboardHome ? <ShellBackToDashboard className={empStyles.backRow} /> : null}
         <main className={`${styles.main} ${empStyles.employeeMain}`}>{children}</main>
         <InboxToastHost employeeId={employeeId} />
         {employeeId && /^\d+$/.test(employeeId) ? (
